@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { useMenuContext } from "@/components/context/MenuContext";
+import { getCfdIdleBackgroundImageUrl } from "@/lib/pos/posConfig";
 import logoIcon from "../../public/images/logo.svg";
 
 const IDLE_PAYLOAD = { mode: "idle", lines: [] };
@@ -63,9 +65,14 @@ function formatMoney(amount) {
 
 function CustomerDisplayPoweredByFooter() {
   return (
-    <footer className="flex shrink-0 items-center justify-center border-t-4 border-[#331f11] bg-[#24160c] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-center justify-center bg-black/35 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <div className="inline-flex items-center gap-2.5 text-left">
-        <Image src={logoIcon} alt="" className="h-9 w-auto sm:h-10" priority />
+        <Image
+          src={logoIcon}
+          alt=""
+          className="h-9 w-auto brightness-0 invert sm:h-10"
+          priority
+        />
         <div className="flex flex-col leading-tight">
           <span className="text-sm font-semibold text-white/60">
             Powered by
@@ -84,6 +91,8 @@ function CustomerDisplayPoweredByFooter() {
  * Receives cart snapshots from the main POS via CustomEvent / global hook.
  */
 export default function CustomerDisplayPage() {
+  const { menuConfig } = useMenuContext();
+  const idleBackgroundUrl = getCfdIdleBackgroundImageUrl(menuConfig);
   const [payload, setPayload] = useState(
     USE_SAMPLE_CART ? SAMPLE_CART_PAYLOAD : IDLE_PAYLOAD,
   );
@@ -136,8 +145,24 @@ export default function CustomerDisplayPage() {
   const total = Number(payload?.total ?? payload?.subtotal ?? 0);
 
   if (!isCart) {
+    if (idleBackgroundUrl) {
+      return (
+        <main className="relative min-h-[100dvh] overflow-hidden bg-[#301C0F] text-white">
+          <Image
+            src={idleBackgroundUrl}
+            alt=""
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover"
+          />
+          <CustomerDisplayPoweredByFooter />
+        </main>
+      );
+    }
+
     return (
-      <main className="flex min-h-[100dvh] flex-col bg-[#301C0F] text-center text-white">
+      <main className="relative flex min-h-[100dvh] flex-col bg-[#301C0F] text-center text-white">
         <div className="flex flex-1 items-center justify-center px-8">
           <h1 className="text-5xl font-bold tracking-tight sm:text-6xl">
             {greeting || "\u00a0"}
@@ -149,7 +174,7 @@ export default function CustomerDisplayPage() {
   }
 
   return (
-    <main className="flex min-h-[100dvh] flex-col bg-white text-neutral-900">
+    <main className="relative flex min-h-[100dvh] flex-col bg-white text-neutral-900">
       <header className="border-b border-neutral-200 px-6 py-4">
         <h1 className="text-2xl font-semibold tracking-tight">Your order</h1>
       </header>
@@ -184,7 +209,7 @@ export default function CustomerDisplayPage() {
         </ul>
       </div>
 
-      <div className="shrink-0 border-t border-neutral-200 px-6 py-5">
+      <div className="shrink-0 border-t border-neutral-200 px-6 py-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
         {discountAmount > 0 ? (
           <div className="mb-2 flex items-center justify-between text-base text-neutral-500">
             <span>Discount</span>
