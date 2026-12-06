@@ -99,6 +99,7 @@ import {
 } from "@/lib/pos/timedServiceConfig";
 import {
   isLinklyPosCardReady,
+  isMx51PosCardReady,
   isTyroPosCardReady,
   resolvePosPaymentsConfig,
 } from "@/lib/pos/posPaymentsConfig";
@@ -285,8 +286,13 @@ export default function PosTableMap() {
     () => resolvePosPaymentsConfig(menuConfig).linkly,
     [menuConfig],
   );
+  const mx51Payments = useMemo(
+    () => resolvePosPaymentsConfig(menuConfig).mx51,
+    [menuConfig],
+  );
   const tyroCardEnabled = isTyroPosCardReady(menuConfig);
   const linklyCardEnabled = isLinklyPosCardReady(menuConfig);
+  const mx51CardEnabled = isMx51PosCardReady(menuConfig);
   const unpaidQrPaymentTableKeys = useMemo(
     () =>
       buildUnpaidQrPaymentTableIndicatorKeys(heldOrders, {
@@ -2116,6 +2122,8 @@ export default function PosTableMap() {
         tyroConfig={tyroPayments}
         linklyCardEnabled={linklyCardEnabled}
         linklyConfig={linklyPayments}
+        mx51CardEnabled={mx51CardEnabled}
+        mx51Config={mx51Payments}
         onOpenCashDrawer={handleOpenCashDrawer}
       />
 

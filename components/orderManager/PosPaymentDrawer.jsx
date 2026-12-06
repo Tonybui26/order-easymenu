@@ -26,8 +26,10 @@ import {
 } from "@/lib/linkly/txnOutcome";
 import { setLinklyLastTxnOutcome } from "@/lib/linkly/lastTxnOutcome";
 import { printLinklyTxnReceipt } from "@/lib/printers/printLinklyTxnReceipt";
+import { printSciReceiptText } from "@/lib/mx51/printSciReceipt";
 import { useMenuContext } from "@/components/context/MenuContext";
 import SideDrawer from "./SideDrawer";
+import Mx51TransactionPanel from "./mx51/Mx51TransactionPanel";
 
 const CASH_DISABLED_MESSAGE =
   "Cash payments are unavailable because register counts have been finalised. Please use another payment method.";
@@ -102,6 +104,9 @@ export default function PosPaymentDrawer({
   /** When true, Credit Card runs Linkly Cloud purchase then persists the sale. */
   linklyCardEnabled = false,
   linklyConfig = null,
+  /** When true, Credit Card runs mx51 SCI purchase then persists the sale. */
+  mx51CardEnabled = false,
+  mx51Config = null,
   onOpenCashDrawer,
   /** Held QR counter pay: cash/card tender and Complete Sale, no tax invoice print. */
   hideReceiptActions = false,
@@ -150,18 +155,24 @@ export default function PosPaymentDrawer({
   /** Linkly txn awaiting merchant signature accept/reject (ResponseCode 08). */
   const [pendingLinklyTxn, setPendingLinklyTxn] = useState(null);
   const [pendingLinklyDue, setPendingLinklyDue] = useState(0);
+  /** Amount being charged via mx51 SCI panel (step === "mx51"). */
+  const [pendingMx51Due, setPendingMx51Due] = useState(0);
+  const [mx51PanelKey, setMx51PanelKey] = useState(0);
   const purchaseLockRef = useRef(false);
   const amountDueLabel = Number(amountDue || 0)
     .toFixed(2)
     .replace(/\.00$/, "");
   const useTyroCard = Boolean(tyroCardEnabled) && !trainingMode;
   const useLinklyCard = Boolean(linklyCardEnabled) && !trainingMode;
-  // Prefer Linkly when both somehow enabled (config mutual-exclusion should prevent this).
-  const integratedCardPartner = useLinklyCard
-    ? "linkly"
-    : useTyroCard
-      ? "tyro"
-      : null;
+  const useMx51Card = Boolean(mx51CardEnabled) && !trainingMode;
+  // Prefer mx51 → Linkly → Tyro when multiple somehow enabled (mutual exclusion).
+  const integratedCardPartner = useMx51Card
+    ? "mx51"
+    : useLinklyCard
+      ? "linkly"
+      : useTyroCard
+        ? "tyro"
+        : null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -175,6 +186,7 @@ export default function PosPaymentDrawer({
     setIsCashDisabledOpen(false);
     setPendingLinklyTxn(null);
     setPendingLinklyDue(0);
+    setPendingMx51Due(0);
     purchaseLockRef.current = false;
   }, [isOpen, amountDue]);
 
@@ -445,6 +457,85 @@ export default function PosPaymentDrawer({
     setStep("tender");
   }
 
+  async function finaliseMx51ApprovedSale(due, transaction) {
+    const surchargeCents = Number(transaction?.resultAmounts?.surchargeAmount) || 0;
+    const processingFee = Math.round(surchargeCents) / 100;
+    const charged = Math.round((due + processingFee) * 100) / 100;
+    const summary = {
+      method: "credit-card",
+      amountDue: due,
+      amountTendered: charged,
+      change: 0,
+      processingFee,
+      mx51: {
+        transactionId: transaction?.id || null,
+        financialStatus: transaction?.resultFinancialStatus || null,
+        schemeName: transaction?.resultCardDetails?.schemeName || null,
+      },
+    };
+    setPaymentSummary(summary);
+    setStep("finalise");
+    setCardApproved(true);
+    setPendingMx51Due(0);
+    setIsPurchasing(false);
+    purchaseLockRef.current = false;
+
+    if (transaction?.customerReceipt) {
+      printSciReceiptText(transaction.customerReceipt, {
+        documentTitle: "CUSTOMER RECEIPT",
+      }).catch(() => {});
+    }
+
+    const persist = await onPersistSale?.(summary);
+    if (persist?.success) {
+      setIsSalePersisted(true);
+    }
+  }
+
+  function runMx51CardPurchase(due) {
+    if (purchaseLockRef.current) return;
+    const amountCents = Math.round(Number(due) * 100);
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
+      toast.error("Invalid amount for card payment");
+      return;
+    }
+    purchaseLockRef.current = true;
+    setIsPurchasing(true);
+    setPendingMx51Due(due);
+    setMx51PanelKey((k) => k + 1);
+    setStep("mx51");
+  }
+
+  function handleMx51Finalised(transaction) {
+    const due = pendingMx51Due || Number(amountDue) || 0;
+    if (transaction?.approved) {
+      finaliseMx51ApprovedSale(due, transaction);
+      return;
+    }
+    if (transaction?.unknownOutcome) {
+      setStep("timeout");
+      setIsPurchasing(false);
+      purchaseLockRef.current = false;
+      toast.error("Card outcome unknown — sale not completed");
+      return;
+    }
+    setStep("declined");
+    setIsPurchasing(false);
+    purchaseLockRef.current = false;
+    toast.error(
+      transaction?.resultFinancialStatus
+        ? `Card ${String(transaction.resultFinancialStatus).toLowerCase()}`
+        : "Card payment failed",
+    );
+  }
+
+  function handleMx51Abort() {
+    setPendingMx51Due(0);
+    setStep("tender");
+    setIsPurchasing(false);
+    purchaseLockRef.current = false;
+  }
+
   function handleSelectPayment(methodId) {
     if (isPurchasing || isCompletingSale) return;
 
@@ -458,6 +549,14 @@ export default function PosPaymentDrawer({
     const change = Math.max(0, Math.round((tendered - due) * 100) / 100);
 
     if (methodId === "credit-card" && !trainingMode) {
+      if (integratedCardPartner === "mx51") {
+        runMx51CardPurchase(due);
+        return;
+      }
+      if (Boolean(mx51Config?.enabled)) {
+        toast.error("Pair the mx51 terminal in Settings first");
+        return;
+      }
       if (integratedCardPartner === "linkly") {
         runLinklyCardPurchase(due);
         return;
@@ -500,10 +599,11 @@ export default function PosPaymentDrawer({
 
   function handleClose() {
     if (isPurchasing || cardApproved || invoiceSaleCompleted) return;
-    if (step === "signature") return;
+    if (step === "signature" || step === "mx51") return;
     setStep("tender");
     setPaymentSummary(null);
     setPendingLinklyTxn(null);
+    setPendingMx51Due(0);
     onClose?.();
   }
 
@@ -526,7 +626,8 @@ export default function PosPaymentDrawer({
         isPurchasing ||
         cardApproved ||
         invoiceSaleCompleted ||
-        step === "signature"
+        step === "signature" ||
+        step === "mx51"
       }
       panelClassName="bg-[#984B28]"
       bodyClassName=""
@@ -534,16 +635,27 @@ export default function PosPaymentDrawer({
       ariaLabel={
         step === "finalise"
           ? "Finalise Sale"
-          : step === "signature"
-            ? "Signature verification"
-            : step === "timeout"
-              ? "Operator timeout"
-              : step === "declined"
-                ? "Card declined"
-                : "Amount Tendered"
+          : step === "mx51"
+            ? "mx51 card payment"
+            : step === "signature"
+              ? "Signature verification"
+              : step === "timeout"
+                ? "Operator timeout"
+                : step === "declined"
+                  ? "Card declined"
+                  : "Amount Tendered"
       }
     >
-      {step === "signature" && pendingLinklyTxn ? (
+      {step === "mx51" ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 text-white">
+          <Mx51TransactionPanel
+            key={mx51PanelKey}
+            amountCents={Math.round(Number(pendingMx51Due || 0) * 100)}
+            onFinalised={handleMx51Finalised}
+            onAbort={handleMx51Abort}
+          />
+        </div>
+      ) : step === "signature" && pendingLinklyTxn ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 text-white">
           <p className="mb-2 text-center text-xl font-semibold">
             Signature required
@@ -637,6 +749,27 @@ export default function PosPaymentDrawer({
           <button
             type="button"
             onClick={handleLinklyFailedDismiss}
+            className="mt-auto w-full rounded-lg bg-white py-3.5 text-base font-bold text-[#984B28]"
+          >
+            OK — retry card or choose another method
+          </button>
+        </div>
+      ) : isFailedResultStep ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 text-white">
+          <p className="mb-2 text-center text-xl font-semibold">
+            {step === "timeout" ? "Outcome unknown" : "Card not approved"}
+          </p>
+          <p className="mb-6 text-center text-sm text-white/90">
+            {step === "timeout"
+              ? "The card outcome could not be confirmed. Sale is incomplete — do not mark as paid."
+              : "Card payment failed or was cancelled. Sale is incomplete — do not mark as paid."}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingMx51Due(0);
+              setStep("tender");
+            }}
             className="mt-auto w-full rounded-lg bg-white py-3.5 text-base font-bold text-[#984B28]"
           >
             OK — retry card or choose another method

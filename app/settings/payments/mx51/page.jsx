@@ -1,15 +1,13 @@
 "use client";
 
 /**
- * mx51 SCI terminal settings — Pair / Unpair / Test pairing (Step 1).
+ * mx51 SCI terminal settings — Pair / Unpair / Test pairing / Test purchase.
  *
  * Flow:
  * 1. Enable mx51 for the store in easymenu Admin → POS → Payments.
  * 2. On Gecko Bank / terminal: start pairing and note the pairing code.
  * 3. Enter the code here (optional nickname). Confirm matching confirmation codes.
- * 4. Use Test pairing, then Unpair when needed.
- *
- * Purchase / Action Framework / recovery land in later steps.
+ * 4. Use Test pairing, then run a test purchase (Action Framework + signature).
  */
 
 import { useMemo, useState } from "react";
@@ -20,6 +18,7 @@ import PosChromeHeader from "@/components/orderManager/PosChromeHeader";
 import { usePosOpenCashDrawer } from "@/components/orderManager/usePosOpenCashDrawer";
 import { useMenuContext } from "@/components/context/MenuContext";
 import { useGlobalAppContext } from "@/components/context/GlobalAppContext";
+import Mx51TransactionPanel from "@/components/orderManager/mx51/Mx51TransactionPanel";
 import {
   getMx51PairingInfo,
   pairMx51Terminal,
@@ -92,10 +91,17 @@ export default function Mx51PaymentSettingsPage() {
   const [confirmationCode, setConfirmationCode] = useState("");
   const [testStatus, setTestStatus] = useState("");
   const [testMessage, setTestMessage] = useState("");
+  const [purchaseAmountDollars, setPurchaseAmountDollars] = useState("1.00");
+  const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
+  const [purchasePanelKey, setPurchasePanelKey] = useState(0);
+  const [lastPurchase, setLastPurchase] = useState(null);
 
   const isEnabled = Boolean(savedMx51.enabled);
   const isPaired = isMx51PosPaymentPaired(savedMx51);
   const pairedAtLabel = formatPairedAt(savedMx51.pairedAt);
+  const purchaseAmountCents = Math.round(
+    Number(String(purchaseAmountDollars).replace(/[^0-9.]/g, "")) * 100,
+  );
 
   async function handlePair() {
     const code = String(pairingCode ?? "").trim();
@@ -441,8 +447,108 @@ export default function Mx51PaymentSettingsPage() {
           </div>
         </section>
 
+        {isPaired ? (
+          <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+            <div className="border-b border-gray-100 px-6 py-4">
+              <h2 className="text-base font-semibold text-neutral-900">
+                Test purchase
+              </h2>
+              <p className="mt-1 text-sm text-neutral-600">
+                Runs a live SCI purchase with Action Framework UI. Does not mark
+                any order as paid.
+              </p>
+            </div>
+            <div className="space-y-4 px-6 py-5">
+              {!isPurchaseOpen ? (
+                <>
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-medium text-neutral-800">
+                      Amount (AUD)
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={purchaseAmountDollars}
+                      onChange={(e) => setPurchaseAmountDollars(e.target.value)}
+                      className="w-full max-w-xs rounded-md border border-neutral-300 px-3 py-2 text-base outline-none focus:border-neutral-500"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={
+                      !Number.isFinite(purchaseAmountCents) ||
+                      purchaseAmountCents <= 0
+                    }
+                    onClick={() => {
+                      setLastPurchase(null);
+                      setPurchasePanelKey((k) => k + 1);
+                      setIsPurchaseOpen(true);
+                    }}
+                    className="rounded-md bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+                  >
+                    Run purchase
+                  </button>
+                </>
+              ) : (
+                <div className="rounded-lg bg-[#984B28] p-4 text-white">
+                  <Mx51TransactionPanel
+                    key={purchasePanelKey}
+                    amountCents={purchaseAmountCents}
+                    onFinalised={(txn) => {
+                      setLastPurchase(txn);
+                      setIsPurchaseOpen(false);
+                      if (txn?.approved) {
+                        toast.success("Test purchase approved");
+                      } else {
+                        toast.error(
+                          `Purchase ${String(txn?.resultFinancialStatus || "ended").toLowerCase()}`,
+                        );
+                      }
+                    }}
+                    onAbort={() => setIsPurchaseOpen(false)}
+                  />
+                </div>
+              )}
+
+              {lastPurchase ? (
+                <dl className="grid grid-cols-1 gap-2 rounded-md bg-neutral-50 px-4 py-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-neutral-500">Status</dt>
+                    <dd className="font-medium">
+                      {lastPurchase.resultFinancialStatus ||
+                        lastPurchase.status ||
+                        "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">Transaction ID</dt>
+                    <dd className="break-all font-mono text-xs">
+                      {lastPurchase.id || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">Purchase (cents)</dt>
+                    <dd className="font-medium">
+                      {lastPurchase.resultAmounts?.purchaseAmount ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">Card</dt>
+                    <dd className="font-medium">
+                      {lastPurchase.resultCardDetails?.schemeName || "—"}
+                      {lastPurchase.resultCardDetails?.panLast4
+                        ? ` ·••${lastPurchase.resultCardDetails.panLast4}`
+                        : ""}
+                    </dd>
+                  </div>
+                </dl>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
         <p className="text-center text-xs text-neutral-500">
-          Card payments in the POS drawer will use this pairing in a later step.
+          POS Credit Card uses this pairing when mx51 is enabled and paired.
           Credentials are stored on the server only.
         </p>
       </main>

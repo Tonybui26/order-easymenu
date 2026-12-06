@@ -45,6 +45,7 @@ import { isCounterPayment } from "@/lib/helper/payLater";
 import { resolvePosConfig } from "@/lib/pos/posConfig";
 import {
   isLinklyPosCardReady,
+  isMx51PosCardReady,
   isTyroPosCardReady,
   resolvePosPaymentsConfig,
 } from "@/lib/pos/posPaymentsConfig";
@@ -113,8 +114,13 @@ export default function PosHeldOrders() {
     () => resolvePosPaymentsConfig(menuConfig).linkly,
     [menuConfig],
   );
+  const mx51Payments = useMemo(
+    () => resolvePosPaymentsConfig(menuConfig).mx51,
+    [menuConfig],
+  );
   const tyroCardEnabled = isTyroPosCardReady(menuConfig);
   const linklyCardEnabled = isLinklyPosCardReady(menuConfig);
+  const mx51CardEnabled = isMx51PosCardReady(menuConfig);
   const [heldOrders, setHeldOrders] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [processingCheckId, setProcessingCheckId] = useState(null);
@@ -945,6 +951,8 @@ export default function PosHeldOrders() {
         tyroConfig={tyroPayments}
         linklyCardEnabled={linklyCardEnabled}
         linklyConfig={linklyPayments}
+        mx51CardEnabled={mx51CardEnabled}
+        mx51Config={mx51Payments}
         onOpenCashDrawer={handleOpenCashDrawer}
       />
 
