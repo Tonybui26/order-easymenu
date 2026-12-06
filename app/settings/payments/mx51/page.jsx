@@ -1,0 +1,451 @@
+"use client";
+
+/**
+ * mx51 SCI terminal settings — Pair / Unpair / Test pairing (Step 1).
+ *
+ * Flow:
+ * 1. Enable mx51 for the store in easymenu Admin → POS → Payments.
+ * 2. On Gecko Bank / terminal: start pairing and note the pairing code.
+ * 3. Enter the code here (optional nickname). Confirm matching confirmation codes.
+ * 4. Use Test pairing, then Unpair when needed.
+ *
+ * Purchase / Action Framework / recovery land in later steps.
+ */
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import toast from "react-hot-toast";
+import { CheckCircle2, Circle, Loader2, XCircle } from "lucide-react";
+import PosChromeHeader from "@/components/orderManager/PosChromeHeader";
+import { usePosOpenCashDrawer } from "@/components/orderManager/usePosOpenCashDrawer";
+import { useMenuContext } from "@/components/context/MenuContext";
+import { useGlobalAppContext } from "@/components/context/GlobalAppContext";
+import {
+  getMx51PairingInfo,
+  pairMx51Terminal,
+  unpairMx51Terminal,
+} from "@/lib/api/fetchApi";
+import {
+  isMx51PosPaymentPaired,
+  resolvePosPaymentsConfig,
+} from "@/lib/pos/posPaymentsConfig";
+
+function formatPairedAt(iso) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString();
+}
+
+function StatusValue({ variant = "neutral", children }) {
+  const styles = {
+    success: "text-emerald-700",
+    error: "text-red-700",
+    pending: "text-neutral-600",
+    neutral: "text-neutral-500",
+  };
+
+  const icons = {
+    success: CheckCircle2,
+    error: XCircle,
+    pending: Loader2,
+    neutral: Circle,
+  };
+
+  const Icon = icons[variant] || Circle;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 font-medium ${styles[variant] || styles.neutral}`}
+    >
+      <Icon
+        className={`h-4 w-4 shrink-0 ${variant === "pending" ? "animate-spin" : ""}`}
+        aria-hidden
+      />
+      {children}
+    </span>
+  );
+}
+
+export default function Mx51PaymentSettingsPage() {
+  const { handleOpenCashDrawer } = usePosOpenCashDrawer();
+  const { userData } = useGlobalAppContext();
+  const {
+    menuConfig,
+    syncCatalogFromServer,
+    dataLoaded,
+    storeProfile,
+  } = useMenuContext();
+
+  const savedMx51 = useMemo(
+    () => resolvePosPaymentsConfig(menuConfig).mx51,
+    [menuConfig],
+  );
+
+  const [pairingCode, setPairingCode] = useState("");
+  const [pairingNickname, setPairingNickname] = useState("");
+  const [isPairing, setIsPairing] = useState(false);
+  const [isUnpairing, setIsUnpairing] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [pairStatus, setPairStatus] = useState("");
+  const [pairMessage, setPairMessage] = useState("");
+  const [confirmationCode, setConfirmationCode] = useState("");
+  const [testStatus, setTestStatus] = useState("");
+  const [testMessage, setTestMessage] = useState("");
+
+  const isEnabled = Boolean(savedMx51.enabled);
+  const isPaired = isMx51PosPaymentPaired(savedMx51);
+  const pairedAtLabel = formatPairedAt(savedMx51.pairedAt);
+
+  async function handlePair() {
+    const code = String(pairingCode ?? "").trim();
+    if (!code) {
+      toast.error("Enter the pairing code shown on the terminal");
+      return;
+    }
+
+    if (!isEnabled) {
+      toast.error(
+        "Enable mx51 SCI in Admin → POS → Payments before pairing",
+      );
+      return;
+    }
+
+    setIsPairing(true);
+    setPairStatus("inProgress");
+    setPairMessage("Pairing with Simple Cloud Integration…");
+    setConfirmationCode("");
+    setTestStatus("");
+    setTestMessage("");
+
+    try {
+      const result = await pairMx51Terminal({
+        pairingCode: code,
+        pairingNickname: String(pairingNickname ?? "").trim(),
+      });
+
+      if (!result?.success) {
+        throw new Error(result?.error || "Pairing failed");
+      }
+
+      setPairingCode("");
+      setPairStatus("success");
+      setConfirmationCode(String(result.confirmationCode || "").trim());
+      setPairMessage(
+        result.confirmationCode
+          ? "Pairing progressed. Confirm the code matches the terminal, then confirm on the terminal."
+          : result?.message || "Terminal pairing progressed",
+      );
+
+      await syncCatalogFromServer({ ownerEmail: userData?.ownerEmail });
+      toast.success("mx51 pairing progressed");
+    } catch (error) {
+      const message = error?.message || "Pairing failed";
+      setPairStatus("failure");
+      setPairMessage(message);
+      toast.error(message);
+    } finally {
+      setIsPairing(false);
+    }
+  }
+
+  async function handleTestPairing() {
+    if (!isPaired) {
+      toast.error("Pair the terminal before testing");
+      return;
+    }
+
+    setIsTesting(true);
+    setTestStatus("inProgress");
+    setTestMessage("Checking pairing status…");
+
+    try {
+      const result = await getMx51PairingInfo();
+      if (!result?.success || !result?.active) {
+        throw new Error(
+          result?.error ||
+            "Pairing is not active. Re-pair from the terminal if needed.",
+        );
+      }
+
+      setTestStatus("success");
+      setTestMessage(result.message || "Pairing is active");
+      toast.success("Pairing is active");
+    } catch (error) {
+      const message =
+        error?.message ||
+        "Please check network and terminal connections and try again";
+      setTestStatus("failure");
+      setTestMessage(message);
+      toast.error(message);
+    } finally {
+      setIsTesting(false);
+    }
+  }
+
+  async function handleUnpair() {
+    if (isUnpairing) return;
+
+    setIsUnpairing(true);
+    try {
+      const result = await unpairMx51Terminal();
+      if (!result?.success) {
+        throw new Error(result?.error || "Failed to unpair");
+      }
+
+      setPairStatus("");
+      setPairMessage("");
+      setConfirmationCode("");
+      setTestStatus("");
+      setTestMessage("");
+      await syncCatalogFromServer({ ownerEmail: userData?.ownerEmail });
+
+      if (result.warning) {
+        toast.error(result.warning);
+      } else {
+        toast.success("mx51 terminal unpaired");
+      }
+    } catch (error) {
+      toast.error(error?.message || "Failed to unpair");
+    } finally {
+      setIsUnpairing(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-neutral-100">
+      <PosChromeHeader
+        title="mx51 SCI"
+        storeName={storeProfile?.name}
+        onOpenCashDrawer={handleOpenCashDrawer}
+        left={
+          <Link
+            href="/settings"
+            className="rounded-md px-2 py-1 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+          >
+            Back
+          </Link>
+        }
+      />
+
+      <main className="mx-auto w-full max-w-2xl flex-1 space-y-6 px-4 py-6">
+        <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+          <div className="border-b border-gray-100 px-6 py-4">
+            <div className="flex flex-wrap items-center gap-4">
+              <div>
+                <h1 className="text-lg font-semibold text-neutral-900">
+                  Simple Cloud Integration
+                </h1>
+                <p className="mt-1 text-sm text-neutral-600">
+                  Pair your POS with an mx51 EFTPOS terminal over the cloud.
+                </p>
+              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/mx51/SCI-Lockup-main.svg"
+                alt="Simple Cloud Integration"
+                className="ml-auto h-10 w-auto"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-4 px-6 py-5">
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-neutral-500">Store status</span>
+              <StatusValue variant={isEnabled ? "success" : "error"}>
+                {isEnabled ? "Enabled in Admin" : "Disabled in Admin"}
+              </StatusValue>
+              <StatusValue variant={isPaired ? "success" : "pending"}>
+                {isPaired ? "Paired" : "Not paired"}
+              </StatusValue>
+            </div>
+
+            {!isEnabled ? (
+              <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Enable mx51 SCI in easymenu Admin → POS → Payments first. Only
+                one card partner (Tyro / Linkly / mx51) can be active.
+              </p>
+            ) : null}
+
+            {isPaired ? (
+              <div className="space-y-3 rounded-md border border-emerald-100 bg-emerald-50/60 px-4 py-3 text-sm text-neutral-800">
+                <p className="font-medium text-emerald-800">
+                  Terminal paired successfully
+                </p>
+
+                {confirmationCode ? (
+                  <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
+                    <p className="text-sm font-medium text-amber-900">
+                      Confirmation code
+                    </p>
+                    <p className="mt-1 font-mono text-2xl tracking-widest text-amber-950">
+                      {confirmationCode}
+                    </p>
+                    <p className="mt-2 text-sm text-amber-800">
+                      Check this matches the terminal, then confirm pairing on
+                      the terminal to activate it. After that, tap Test pairing.
+                    </p>
+                  </div>
+                ) : null}
+
+                <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-neutral-500">Pairing nickname</dt>
+                    <dd className="font-medium">
+                      {savedMx51.pairingNickname || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">Pairing ID</dt>
+                    <dd className="break-all font-mono text-xs">
+                      {savedMx51.pairingId || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">TID</dt>
+                    <dd className="font-medium">{savedMx51.tid || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">Terminal nickname</dt>
+                    <dd className="font-medium">
+                      {savedMx51.terminalNickname || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">Paired at</dt>
+                    <dd className="font-medium">{pairedAtLabel || "—"}</dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleTestPairing}
+                    disabled={isTesting || isUnpairing || !dataLoaded}
+                    className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  >
+                    {isTesting ? "Testing…" : "Test pairing"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleUnpair}
+                    disabled={isUnpairing || isTesting || !dataLoaded}
+                    className="rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 disabled:opacity-50"
+                  >
+                    {isUnpairing ? "Unpairing…" : "Unpair"}
+                  </button>
+                </div>
+
+                {testStatus ? (
+                  <div className="pt-1">
+                    <StatusValue
+                      variant={
+                        testStatus === "success"
+                          ? "success"
+                          : testStatus === "failure"
+                            ? "error"
+                            : "pending"
+                      }
+                    >
+                      {testMessage || testStatus}
+                    </StatusValue>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <ol className="list-decimal space-y-1 pl-5 text-sm text-neutral-600">
+                  <li>On the terminal, start pairing (Gecko Bank or physical).</li>
+                  <li>Enter the pairing code shown on the terminal below.</li>
+                  <li>
+                    After success, confirm the confirmation code matches, then
+                    confirm on the terminal.
+                  </li>
+                  <li>Use Test pairing to verify the pairing is active.</li>
+                </ol>
+
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-medium text-neutral-800">
+                    Pairing code
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={pairingCode}
+                    onChange={(e) => setPairingCode(e.target.value)}
+                    disabled={!isEnabled || isPairing}
+                    placeholder="Code from terminal"
+                    className="w-full rounded-md border border-neutral-300 px-3 py-2 text-base outline-none focus:border-neutral-500"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-medium text-neutral-800">
+                    Pairing nickname{" "}
+                    <span className="font-normal text-neutral-500">
+                      (optional)
+                    </span>
+                  </span>
+                  <input
+                    type="text"
+                    value={pairingNickname}
+                    onChange={(e) => setPairingNickname(e.target.value)}
+                    disabled={!isEnabled || isPairing}
+                    placeholder="e.g. Front counter"
+                    className="w-full rounded-md border border-neutral-300 px-3 py-2 text-base outline-none focus:border-neutral-500"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handlePair}
+                  disabled={!isEnabled || isPairing || !dataLoaded}
+                  className="rounded-md bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50"
+                >
+                  {isPairing ? "Pairing…" : "Pair terminal"}
+                </button>
+
+                {pairStatus ? (
+                  <div>
+                    <StatusValue
+                      variant={
+                        pairStatus === "success"
+                          ? "success"
+                          : pairStatus === "failure"
+                            ? "error"
+                            : "pending"
+                      }
+                    >
+                      {pairMessage || pairStatus}
+                    </StatusValue>
+                  </div>
+                ) : null}
+
+                {confirmationCode ? (
+                  <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
+                    <p className="text-sm font-medium text-amber-900">
+                      Confirmation code
+                    </p>
+                    <p className="mt-1 font-mono text-2xl tracking-widest text-amber-950">
+                      {confirmationCode}
+                    </p>
+                    <p className="mt-2 text-sm text-amber-800">
+                      Check this matches the terminal, then confirm pairing on
+                      the terminal to activate it.
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <p className="text-center text-xs text-neutral-500">
+          Card payments in the POS drawer will use this pairing in a later step.
+          Credentials are stored on the server only.
+        </p>
+      </main>
+    </div>
+  );
+}
