@@ -498,7 +498,11 @@ export default function Mx51PaymentSettingsPage() {
                       setLastPurchase(txn);
                       setIsPurchaseOpen(false);
                       if (txn?.approved) {
-                        toast.success("Test purchase approved");
+                        toast.success(
+                          txn?.override
+                            ? "Marked successful via override"
+                            : "Test purchase approved",
+                        );
                       } else {
                         toast.error(
                           `Purchase ${String(txn?.resultFinancialStatus || "ended").toLowerCase()}`,
@@ -510,14 +514,34 @@ export default function Mx51PaymentSettingsPage() {
                 </div>
               )}
 
+              <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-3 text-sm text-neutral-700">
+                <p className="font-medium text-neutral-900">Recovery / override</p>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li>
+                    After ~1 minute with no SCI response (or ~20s after Cancel),
+                    OM shows <span className="font-medium">Was the transaction successful?</span>
+                  </li>
+                  <li>
+                    To test: start a purchase, then turn on airplane mode / block
+                    network on the tablet before the terminal finishes.
+                  </li>
+                  <li>
+                    Yes closes as approved (override); No leaves the sale open to
+                    retry.
+                  </li>
+                </ul>
+              </div>
+
               {lastPurchase ? (
                 <dl className="grid grid-cols-1 gap-2 rounded-md bg-neutral-50 px-4 py-3 text-sm sm:grid-cols-2">
                   <div>
                     <dt className="text-neutral-500">Status</dt>
                     <dd className="font-medium">
-                      {lastPurchase.resultFinancialStatus ||
-                        lastPurchase.status ||
-                        "—"}
+                      {lastPurchase.override
+                        ? "OVERRIDE APPROVED"
+                        : lastPurchase.resultFinancialStatus ||
+                          lastPurchase.status ||
+                          "—"}
                     </dd>
                   </div>
                   <div>

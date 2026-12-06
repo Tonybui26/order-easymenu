@@ -471,6 +471,7 @@ export default function PosPaymentDrawer({
         transactionId: transaction?.id || null,
         financialStatus: transaction?.resultFinancialStatus || null,
         schemeName: transaction?.resultCardDetails?.schemeName || null,
+        override: Boolean(transaction?.override),
       },
     };
     setPaymentSummary(summary);
@@ -509,10 +510,14 @@ export default function PosPaymentDrawer({
   function handleMx51Finalised(transaction) {
     const due = pendingMx51Due || Number(amountDue) || 0;
     if (transaction?.approved) {
+      if (transaction?.override) {
+        toast.success("Sale closed via merchant override");
+      }
       finaliseMx51ApprovedSale(due, transaction);
       return;
     }
     if (transaction?.unknownOutcome) {
+      // Stay on mx51 panel path is already past; show timeout step as fallback.
       setStep("timeout");
       setIsPurchasing(false);
       purchaseLockRef.current = false;
