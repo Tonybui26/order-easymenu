@@ -8,7 +8,16 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import toast from "react-hot-toast";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  Nfc,
+  PenLine,
+  WifiOff,
+} from "lucide-react";
 import {
   cancelMx51Transaction,
   createMx51Purchase,
@@ -26,6 +35,75 @@ import {
   isMx51DeviceNotConnectedError,
 } from "@/lib/mx51/recovery";
 import Mx51ActionForm from "./Mx51ActionForm";
+
+function Mx51StatusIcon({ phase }) {
+  const wrapClass =
+    "relative mb-5 flex size-20 items-center justify-center rounded-full bg-white/15 md:mb-6 md:size-24";
+
+  if (phase === "awaiting_pos") {
+    return (
+      <div className={wrapClass}>
+        <motion.div
+          animate={{ scale: [1, 1.08, 1] }}
+          transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+        >
+          <PenLine className="size-10 text-white md:size-12" strokeWidth={1.75} />
+        </motion.div>
+      </div>
+    );
+  }
+
+  if (phase === "override") {
+    return (
+      <div className={wrapClass}>
+        <AlertTriangle className="size-10 text-amber-200 md:size-12" strokeWidth={1.75} />
+      </div>
+    );
+  }
+
+  if (phase === "error") {
+    return (
+      <div className={wrapClass}>
+        <WifiOff className="size-10 text-red-200 md:size-12" strokeWidth={1.75} />
+      </div>
+    );
+  }
+
+  if (phase === "finalised") {
+    return (
+      <div className={wrapClass}>
+        <CheckCircle2 className="size-10 text-emerald-300 md:size-12" strokeWidth={1.75} />
+      </div>
+    );
+  }
+
+  // starting | pending — waiting for card
+  return (
+    <div className={wrapClass}>
+      <motion.div
+        className="absolute inset-0 rounded-full border-2 border-white/25"
+        animate={{ scale: [1, 1.35], opacity: [0.55, 0] }}
+        transition={{ duration: 1.6, repeat: Infinity, ease: "easeOut" }}
+      />
+      <motion.div
+        className="absolute inset-2 rounded-full border-2 border-white/20"
+        animate={{ scale: [1, 1.25], opacity: [0.45, 0] }}
+        transition={{
+          duration: 1.6,
+          repeat: Infinity,
+          ease: "easeOut",
+          delay: 0.35,
+        }}
+      />
+      <motion.div
+        animate={{ y: [0, -3, 0] }}
+        transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+      >
+        <Nfc className="size-10 text-white md:size-12" strokeWidth={1.75} />
+      </motion.div>
+    </div>
+  );
+}
 
 async function runAutoActions(transaction) {
   const actions = Array.isArray(transaction?.posInstructions?.auto_actions)
@@ -432,83 +510,106 @@ export default function Mx51TransactionPanel({
     await pollUntilStopped(id, minVersion);
   }
 
-  const message =
+  const headline =
     phase === "override"
       ? "Outcome unknown"
+      : phase === "error"
+        ? "Connection issue"
+        : phase === "awaiting_pos"
+          ? "Action required"
+          : phase === "starting"
+            ? "Starting payment"
+            : "Card payment";
+
+  const message =
+    phase === "override"
+      ? overrideReason ||
+        "Check the terminal screen or receipt, then confirm."
       : transaction?.message ||
         (phase === "starting"
-          ? "Starting purchase…"
+          ? "Connecting to the terminal…"
           : phase === "pending"
-            ? "Waiting for terminal…"
+            ? "Waiting for customer to present card…"
             : phase === "awaiting_pos"
-              ? "Action required"
+              ? "Follow the steps below on this screen."
               : errorMessage || "—");
 
+  const showWaitingChrome =
+    phase === "starting" || phase === "pending" || phase === "finalised";
+
   return (
-    <div className={`flex min-h-0 flex-1 flex-col gap-4 ${className}`}>
-      <div className="space-y-1 text-center">
-        <p className="text-lg font-semibold">EFTPOS</p>
-        <p className="text-sm opacity-90">{message}</p>
-        {transaction?.id || transactionIdRef.current ? (
-          <p className="font-mono text-[11px] opacity-70">
-            {transaction?.id || transactionIdRef.current}
-            {transaction?.version != null ? ` · v${transaction.version}` : ""}
-          </p>
+    <div
+      className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-white md:p-5 ${className}`}
+    >
+      <div className="flex flex-1 flex-col items-center justify-center text-center">
+        <Mx51StatusIcon phase={phase} />
+
+        <h2 className="text-xl font-bold md:text-2xl">{headline}</h2>
+
+        <p className="mt-3 max-w-sm text-base font-medium leading-snug text-white/95 md:mt-4 md:text-lg">
+          {message}
+        </p>
+
+        {showWaitingChrome && (phase === "starting" || phase === "pending") ? (
+          <div className="mt-5 flex items-center gap-2 text-sm text-white/75 md:mt-6 md:text-base">
+            <Loader2 className="size-4 animate-spin md:size-5" aria-hidden />
+            <span>Waiting on EFTPOS…</span>
+          </div>
         ) : null}
-      </div>
 
-      {phase === "awaiting_pos" && transaction?.posInstructions?.action_form ? (
-        <Mx51ActionForm
-          actionForm={transaction.posInstructions.action_form}
-          disabled={isBusy}
-          onSubmitUrl={handleSubmitUrl}
-          onLocalAction={handleLocalAction}
-        />
-      ) : null}
+        {phase === "awaiting_pos" &&
+        transaction?.posInstructions?.action_form ? (
+          <div className="mt-6 w-full max-w-sm text-left md:mt-8">
+            <Mx51ActionForm
+              actionForm={transaction.posInstructions.action_form}
+              disabled={isBusy}
+              onSubmitUrl={handleSubmitUrl}
+              onLocalAction={handleLocalAction}
+              buttonClassName="min-h-[3rem] w-full text-base md:min-h-[3.5rem] md:text-lg"
+            />
+          </div>
+        ) : null}
 
-      {phase === "override" ? (
-        <div className="space-y-4 rounded-lg bg-amber-50 px-3 py-4 text-amber-950">
-          <p className="text-sm font-semibold">Was the transaction successful?</p>
-          <p className="text-sm opacity-90">
-            {overrideReason ||
-              "Check the terminal screen or receipt, then confirm."}
-          </p>
-          <div className="flex flex-col gap-2">
+        {phase === "override" ? (
+          <div className="mt-6 w-full max-w-sm space-y-2.5 text-left md:mt-8">
+            <p className="mb-1 text-center text-lg font-semibold text-white md:text-xl">
+              Was the transaction successful?
+            </p>
             <button
               type="button"
               onClick={handleOverrideYes}
-              className="rounded-lg bg-emerald-500 px-3 py-3 text-sm font-bold text-emerald-950"
+              className="flex min-h-[3.25rem] w-full items-center justify-center rounded-lg bg-[#42ecaf] px-3 text-base font-bold text-[#0f583e] md:min-h-[3.75rem] md:text-lg"
             >
               Yes — close the sale
             </button>
             <button
               type="button"
               onClick={handleOverrideNo}
-              className="rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-semibold"
+              className="flex min-h-[3.25rem] w-full items-center justify-center rounded-lg bg-white/15 px-3 text-base font-semibold text-white hover:bg-white/25 md:min-h-[3.75rem] md:text-lg"
             >
               No — leave sale open
             </button>
             <button
               type="button"
               onClick={handleResumePoll}
-              className="rounded-lg bg-amber-200/80 px-3 py-2 text-sm font-medium"
+              className="flex min-h-[2.75rem] w-full items-center justify-center rounded-lg border border-white/30 bg-transparent px-3 text-sm font-medium text-white/90 md:text-base"
             >
               Try reconnect / poll again
             </button>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {phase === "error" ? (
-        <div className="space-y-3 rounded-lg bg-red-50 px-3 py-3 text-sm text-red-800">
-          <p>{errorMessage || "Something went wrong"}</p>
-          <div className="flex flex-col gap-2">
+        {phase === "error" ? (
+          <div className="mt-6 w-full max-w-sm space-y-2.5 text-left md:mt-8">
+            <p className="rounded-lg bg-white/10 px-3 py-3 text-left text-sm text-white/95 md:text-base">
+              {errorMessage || "Something went wrong"}
+            </p>
             <button
               type="button"
               onClick={() => {
                 startPurchase();
               }}
-              className="rounded-md bg-red-800 px-3 py-2 font-medium text-white"
+              className="flex min-h-[3.25rem] w-full items-center justify-center rounded-lg bg-white px-3 text-base font-bold text-[#984B28] md:min-h-[3.75rem]"
             >
               Retry purchase
             </button>
@@ -520,7 +621,7 @@ export default function Mx51TransactionPanel({
                     "Confirm the terminal outcome if the customer may already have been charged.",
                   )
                 }
-                className="rounded-md border border-red-300 bg-white px-3 py-2 font-medium"
+                className="flex min-h-[3rem] w-full items-center justify-center rounded-lg bg-white/15 px-3 text-sm font-semibold text-white md:text-base"
               >
                 Confirm outcome (override)
               </button>
@@ -531,27 +632,35 @@ export default function Mx51TransactionPanel({
                 stop();
                 onAbortRef.current?.();
               }}
-              className="rounded-md border border-red-300 bg-white px-3 py-2 font-medium"
+              className="flex min-h-[2.75rem] w-full items-center justify-center rounded-lg border border-white/30 px-3 text-sm font-medium text-white/90"
             >
               Close
             </button>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+
+        {(transaction?.id || transactionIdRef.current) &&
+        phase !== "error" ? (
+          <p className="mt-5 max-w-sm break-all font-mono text-[10px] leading-snug text-white/45 md:mt-6 md:text-[11px]">
+            {transaction?.id || transactionIdRef.current}
+            {transaction?.version != null ? ` · v${transaction.version}` : ""}
+          </p>
+        ) : null}
+      </div>
 
       {phase === "pending" || phase === "starting" ? (
         <button
           type="button"
           onClick={handleCancel}
           disabled={isBusy && phase === "starting"}
-          className="mt-auto rounded-lg border border-white/40 bg-white/10 px-3 py-3 text-sm font-semibold"
+          className="mt-4 flex min-h-[3rem] w-full items-center justify-center rounded-lg border border-white/35 bg-white/10 text-sm font-bold uppercase tracking-wide text-white transition-colors hover:bg-white/15 disabled:opacity-60 md:mt-6 md:min-h-[3.75rem] md:text-base"
         >
           Cancel on terminal
         </button>
       ) : null}
 
       {phase === "awaiting_pos" ? (
-        <p className="text-center text-xs opacity-70">
+        <p className="mt-4 text-center text-xs text-white/60 md:mt-5 md:text-sm">
           Follow the on-screen actions from Simple Cloud Integration.
         </p>
       ) : null}

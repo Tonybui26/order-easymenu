@@ -490,7 +490,7 @@ export default function Mx51PaymentSettingsPage() {
                   </button>
                 </>
               ) : (
-                <div className="rounded-lg bg-[#984B28] p-4 text-white">
+                <div className="flex min-h-[28rem] overflow-hidden rounded-lg bg-[#984B28] text-white">
                   <Mx51TransactionPanel
                     key={purchasePanelKey}
                     amountCents={purchaseAmountCents}

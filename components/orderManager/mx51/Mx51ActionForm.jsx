@@ -42,8 +42,8 @@ export default function Mx51ActionForm({
 
     if (type === "text") {
       return (
-        <p key={key} className="text-sm leading-snug">
-          {label ? <span className="font-medium">{label}: </span> : null}
+        <p key={key} className="text-base leading-snug text-white md:text-lg">
+          {label ? <span className="font-semibold">{label}: </span> : null}
           {String(prop.text || "")}
         </p>
       );
@@ -52,8 +52,8 @@ export default function Mx51ActionForm({
     if (type === "input") {
       const name = String(prop.name || key);
       return (
-        <label key={key} className="block space-y-1 text-sm">
-          <span className="font-medium">{label || name}</span>
+        <label key={key} className="block space-y-1.5 text-base text-white">
+          <span className="font-semibold">{label || name}</span>
           <input
             type="text"
             value={inputValues[name] || ""}
@@ -61,7 +61,7 @@ export default function Mx51ActionForm({
             onChange={(e) =>
               setInputValues((prev) => ({ ...prev, [name]: e.target.value }))
             }
-            className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-neutral-900 disabled:opacity-50"
+            className="w-full rounded-lg border border-white/30 bg-white px-3 py-3 text-base text-neutral-900 disabled:opacity-50"
           />
         </label>
       );
@@ -113,11 +113,11 @@ export default function Mx51ActionForm({
               onLocalAction?.({ action, key, label });
             }
           }}
-          className={`${buttonClassName} rounded-lg px-3 py-3 text-sm font-semibold disabled:opacity-50 ${
+          className={`${buttonClassName} flex items-center justify-center rounded-lg px-3 py-3 text-base font-bold disabled:opacity-50 ${
             isDanger
-              ? "bg-red-100 text-red-800"
+              ? "bg-white/15 text-white hover:bg-white/25"
               : isPrimary
-                ? "bg-emerald-400 text-emerald-950"
+                ? "bg-[#42ecaf] text-[#0f583e]"
                 : "bg-white text-neutral-900"
           }`}
         >
@@ -161,7 +161,7 @@ export default function Mx51ActionForm({
         : null}
 
       {detailEntries.length > 0 ? (
-        <dl className="space-y-1 border-t border-white/20 pt-3 text-xs opacity-80">
+        <dl className="space-y-1.5 border-t border-white/20 pt-3 text-xs text-white/70 md:text-sm">
           {detailEntries.map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3">
               <dt>{k}</dt>

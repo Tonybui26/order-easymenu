@@ -652,14 +652,12 @@ export default function PosPaymentDrawer({
       }
     >
       {step === "mx51" ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 text-white">
-          <Mx51TransactionPanel
-            key={mx51PanelKey}
-            amountCents={Math.round(Number(pendingMx51Due || 0) * 100)}
-            onFinalised={handleMx51Finalised}
-            onAbort={handleMx51Abort}
-          />
-        </div>
+        <Mx51TransactionPanel
+          key={mx51PanelKey}
+          amountCents={Math.round(Number(pendingMx51Due || 0) * 100)}
+          onFinalised={handleMx51Finalised}
+          onAbort={handleMx51Abort}
+        />
       ) : step === "signature" && pendingLinklyTxn ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 text-white">
           <p className="mb-2 text-center text-xl font-semibold">
