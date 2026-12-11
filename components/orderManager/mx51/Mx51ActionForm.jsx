@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 export default function Mx51ActionForm({
   actionForm,
   disabled = false,
+  hideDetails = false,
   onSubmitUrl,
   onLocalAction,
   className = "",
@@ -160,7 +161,7 @@ export default function Mx51ActionForm({
           )
         : null}
 
-      {detailEntries.length > 0 ? (
+      {!hideDetails && detailEntries.length > 0 ? (
         <dl className="space-y-1.5 border-t border-white/20 pt-3 text-xs text-white/70 md:text-sm">
           {detailEntries.map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3">

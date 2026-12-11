@@ -26,7 +26,6 @@ import {
 } from "@/lib/linkly/txnOutcome";
 import { setLinklyLastTxnOutcome } from "@/lib/linkly/lastTxnOutcome";
 import { printLinklyTxnReceipt } from "@/lib/printers/printLinklyTxnReceipt";
-import { printSciReceiptText } from "@/lib/mx51/printSciReceipt";
 import { useMenuContext } from "@/components/context/MenuContext";
 import SideDrawer from "./SideDrawer";
 import Mx51TransactionPanel from "./mx51/Mx51TransactionPanel";
@@ -481,11 +480,8 @@ export default function PosPaymentDrawer({
     setIsPurchasing(false);
     purchaseLockRef.current = false;
 
-    if (transaction?.customerReceipt) {
-      printSciReceiptText(transaction.customerReceipt, {
-        documentTitle: "CUSTOMER RECEIPT",
-      }).catch(() => {});
-    }
+    // Customer receipt is printed from Action Framework (PRINT_CUSTOMER_RECEIPT /
+    // TRANSACTION_COMPLETE) to Receipt printers — avoid a second print here.
 
     const persist = await onPersistSale?.(summary);
     if (persist?.success) {

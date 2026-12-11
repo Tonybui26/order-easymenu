@@ -5,9 +5,10 @@
  *
  * Flow:
  * 1. Enable mx51 for the store in easymenu Admin → POS → Payments.
- * 2. On Gecko Bank / terminal: start pairing and note the pairing code.
- * 3. Enter the code here (optional nickname). Confirm matching confirmation codes.
- * 4. Use Test pairing, then run a test purchase (Action Framework + signature).
+ * 2. On the terminal: Manage POS pairing → Simple Cloud Integration → code.
+ * 3. Enter the code here (optional nickname). Confirm matching confirmation codes
+ *    on the terminal, then tap Test pairing (pairing-info) to activate.
+ * 4. Run a test purchase (Action Framework + signature).
  */
 
 import { useMemo, useState } from "react";
@@ -25,6 +26,7 @@ import {
   unpairMx51Terminal,
 } from "@/lib/api/fetchApi";
 import {
+  hasMx51PairingCredentials,
   isMx51PosPaymentPaired,
   resolvePosPaymentsConfig,
 } from "@/lib/pos/posPaymentsConfig";
@@ -97,7 +99,9 @@ export default function Mx51PaymentSettingsPage() {
   const [lastPurchase, setLastPurchase] = useState(null);
 
   const isEnabled = Boolean(savedMx51.enabled);
+  const hasCredentials = hasMx51PairingCredentials(savedMx51);
   const isPaired = isMx51PosPaymentPaired(savedMx51);
+  const isAwaitingTerminalConfirm = hasCredentials && !isPaired;
   const pairedAtLabel = formatPairedAt(savedMx51.pairedAt);
   const purchaseAmountCents = Math.round(
     Number(String(purchaseAmountDollars).replace(/[^0-9.]/g, "")) * 100,
@@ -139,12 +143,12 @@ export default function Mx51PaymentSettingsPage() {
       setConfirmationCode(String(result.confirmationCode || "").trim());
       setPairMessage(
         result.confirmationCode
-          ? "Pairing progressed. Confirm the code matches the terminal, then confirm on the terminal."
-          : result?.message || "Terminal pairing progressed",
+          ? "Check the confirmation code matches the terminal, then confirm pairing on the terminal."
+          : result?.message || "Confirm pairing on the terminal, then test pairing.",
       );
 
       await syncCatalogFromServer({ ownerEmail: userData?.ownerEmail });
-      toast.success("mx51 pairing progressed");
+      toast.success("Confirm the code on the terminal");
     } catch (error) {
       const message = error?.message || "Pairing failed";
       setPairStatus("failure");
@@ -156,7 +160,7 @@ export default function Mx51PaymentSettingsPage() {
   }
 
   async function handleTestPairing() {
-    if (!isPaired) {
+    if (!hasCredentials) {
       toast.error("Pair the terminal before testing");
       return;
     }
@@ -170,13 +174,15 @@ export default function Mx51PaymentSettingsPage() {
       if (!result?.success || !result?.active) {
         throw new Error(
           result?.error ||
-            "Pairing is not active. Re-pair from the terminal if needed.",
+            "Pairing is not active. Confirm on the terminal, then try again.",
         );
       }
 
       setTestStatus("success");
       setTestMessage(result.message || "Pairing is active");
-      toast.success("Pairing is active");
+      setConfirmationCode("");
+      await syncCatalogFromServer({ ownerEmail: userData?.ownerEmail });
+      toast.success("Terminal paired successfully");
     } catch (error) {
       const message =
         error?.message ||
@@ -209,7 +215,7 @@ export default function Mx51PaymentSettingsPage() {
       if (result.warning) {
         toast.error(result.warning);
       } else {
-        toast.success("mx51 terminal unpaired");
+        toast.success("Terminal unpaired");
       }
     } catch (error) {
       toast.error(error?.message || "Failed to unpair");
@@ -243,7 +249,7 @@ export default function Mx51PaymentSettingsPage() {
                   Simple Cloud Integration
                 </h1>
                 <p className="mt-1 text-sm text-neutral-600">
-                  Pair your POS with an mx51 EFTPOS terminal over the cloud.
+                  Pair your POS with an EFTPOS terminal over the cloud.
                 </p>
               </div>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -261,8 +267,20 @@ export default function Mx51PaymentSettingsPage() {
               <StatusValue variant={isEnabled ? "success" : "error"}>
                 {isEnabled ? "Enabled in Admin" : "Disabled in Admin"}
               </StatusValue>
-              <StatusValue variant={isPaired ? "success" : "pending"}>
-                {isPaired ? "Paired" : "Not paired"}
+              <StatusValue
+                variant={
+                  isPaired
+                    ? "success"
+                    : isAwaitingTerminalConfirm
+                      ? "pending"
+                      : "pending"
+                }
+              >
+                {isPaired
+                  ? "Paired"
+                  : isAwaitingTerminalConfirm
+                    ? "Awaiting terminal confirm"
+                    : "Not paired"}
               </StatusValue>
             </div>
 
@@ -278,21 +296,6 @@ export default function Mx51PaymentSettingsPage() {
                 <p className="font-medium text-emerald-800">
                   Terminal paired successfully
                 </p>
-
-                {confirmationCode ? (
-                  <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
-                    <p className="text-sm font-medium text-amber-900">
-                      Confirmation code
-                    </p>
-                    <p className="mt-1 font-mono text-2xl tracking-widest text-amber-950">
-                      {confirmationCode}
-                    </p>
-                    <p className="mt-2 text-sm text-amber-800">
-                      Check this matches the terminal, then confirm pairing on
-                      the terminal to activate it. After that, tap Test pairing.
-                    </p>
-                  </div>
-                ) : null}
 
                 <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
@@ -358,16 +361,100 @@ export default function Mx51PaymentSettingsPage() {
                   </div>
                 ) : null}
               </div>
+            ) : isAwaitingTerminalConfirm ? (
+              <div className="space-y-4">
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
+                  <p className="text-sm font-medium text-amber-900">
+                    Confirm pairing on the terminal
+                  </p>
+                  {confirmationCode ? (
+                    <>
+                      <p className="mt-2 text-sm text-amber-800">
+                        Confirmation code
+                      </p>
+                      <p className="mt-1 font-mono text-2xl tracking-widest text-amber-950">
+                        {confirmationCode}
+                      </p>
+                      <p className="mt-2 text-sm text-amber-800">
+                        Check this matches the terminal, then confirm pairing on
+                        the terminal to activate it.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-sm text-amber-800">
+                      {pairMessage ||
+                        "Confirm pairing on the terminal, then tap Test pairing."}
+                    </p>
+                  )}
+                </div>
+
+                <dl className="grid grid-cols-1 gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-neutral-500">Pairing nickname</dt>
+                    <dd className="font-medium">
+                      {savedMx51.pairingNickname || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">Pairing ID</dt>
+                    <dd className="break-all font-mono text-xs">
+                      {savedMx51.pairingId || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-neutral-500">TID</dt>
+                    <dd className="font-medium">{savedMx51.tid || "—"}</dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleTestPairing}
+                    disabled={isTesting || isUnpairing || !dataLoaded}
+                    className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  >
+                    {isTesting ? "Testing…" : "Test pairing"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleUnpair}
+                    disabled={isUnpairing || isTesting || !dataLoaded}
+                    className="rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 disabled:opacity-50"
+                  >
+                    {isUnpairing ? "Unpairing…" : "Unpair"}
+                  </button>
+                </div>
+
+                {testStatus ? (
+                  <StatusValue
+                    variant={
+                      testStatus === "success"
+                        ? "success"
+                        : testStatus === "failure"
+                          ? "error"
+                          : "pending"
+                    }
+                  >
+                    {testMessage || testStatus}
+                  </StatusValue>
+                ) : null}
+              </div>
             ) : (
               <div className="space-y-4">
-                <ol className="list-decimal space-y-1 pl-5 text-sm text-neutral-600">
-                  <li>On the terminal, start pairing (Gecko Bank or physical).</li>
-                  <li>Enter the pairing code shown on the terminal below.</li>
+                <ol className="list-decimal space-y-1.5 pl-5 text-sm text-neutral-700">
                   <li>
-                    After success, confirm the confirmation code matches, then
-                    confirm on the terminal.
+                    On the terminal: go to “Manage POS pairing” and create a new
+                    POS pairing.
                   </li>
-                  <li>Use Test pairing to verify the pairing is active.</li>
+                  <li>
+                    On the terminal: select{" "}
+                    <span className="font-medium">Simple Cloud Integration</span>
+                    .
+                  </li>
+                  <li>Enter the pairing code from the terminal below.</li>
+                  <li>Create a pairing nickname (optional).</li>
+                  <li>Tap Pair, then confirm the matching code on the terminal.</li>
                 </ol>
 
                 <label className="block space-y-1.5">
@@ -409,7 +496,7 @@ export default function Mx51PaymentSettingsPage() {
                   disabled={!isEnabled || isPairing || !dataLoaded}
                   className="rounded-md bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50"
                 >
-                  {isPairing ? "Pairing…" : "Pair terminal"}
+                  {isPairing ? "Pairing…" : "Pair"}
                 </button>
 
                 {pairStatus ? (
@@ -425,21 +512,6 @@ export default function Mx51PaymentSettingsPage() {
                     >
                       {pairMessage || pairStatus}
                     </StatusValue>
-                  </div>
-                ) : null}
-
-                {confirmationCode ? (
-                  <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3">
-                    <p className="text-sm font-medium text-amber-900">
-                      Confirmation code
-                    </p>
-                    <p className="mt-1 font-mono text-2xl tracking-widest text-amber-950">
-                      {confirmationCode}
-                    </p>
-                    <p className="mt-2 text-sm text-amber-800">
-                      Check this matches the terminal, then confirm pairing on
-                      the terminal to activate it.
-                    </p>
                   </div>
                 ) : null}
               </div>
@@ -519,7 +591,10 @@ export default function Mx51PaymentSettingsPage() {
                 <ul className="mt-1 list-disc space-y-1 pl-5">
                   <li>
                     After ~1 minute with no SCI response (or ~20s after Cancel),
-                    OM shows <span className="font-medium">Was the transaction successful?</span>
+                    OM shows{" "}
+                    <span className="font-medium">
+                      Was the transaction successful?
+                    </span>
                   </li>
                   <li>
                     To test: start a purchase, then turn on airplane mode / block

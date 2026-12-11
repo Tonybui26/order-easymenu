@@ -5,9 +5,10 @@
  * Does not mark orders paid — caller handles FINALISED APPROVED / override Yes.
  *
  * Callback props are read via refs so parent re-renders do not abort polling.
+ * Cancel and Done/Retry come from Action Framework only (no hardcoded Cancel).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import toast from "react-hot-toast";
 import {
@@ -18,6 +19,7 @@ import {
   PenLine,
   WifiOff,
 } from "lucide-react";
+import { useMenuContext } from "@/components/context/MenuContext";
 import {
   cancelMx51Transaction,
   createMx51Purchase,
@@ -34,6 +36,7 @@ import {
   buildMx51OverrideApprovedTransaction,
   isMx51DeviceNotConnectedError,
 } from "@/lib/mx51/recovery";
+import { resolvePosPaymentsConfig } from "@/lib/pos/posPaymentsConfig";
 import Mx51ActionForm from "./Mx51ActionForm";
 
 function Mx51StatusIcon({ phase }) {
@@ -77,7 +80,6 @@ function Mx51StatusIcon({ phase }) {
     );
   }
 
-  // starting | pending — waiting for card
   return (
     <div className={wrapClass}>
       <motion.div
@@ -105,20 +107,58 @@ function Mx51StatusIcon({ phase }) {
   );
 }
 
-async function runAutoActions(transaction) {
+function hasActionForm(transaction) {
+  const form = transaction?.posInstructions?.action_form;
+  if (!form || typeof form !== "object") return false;
+  const properties =
+    form.properties && typeof form.properties === "object"
+      ? form.properties
+      : {};
+  const layout = Array.isArray(form.layout) ? form.layout : [];
+  return Object.keys(properties).length > 0 || layout.length > 0;
+}
+
+/** Done / Retry / print actions that must stay on screen after FINALISED. */
+function hasMerchantCompletionActions(transaction) {
+  const properties = transaction?.posInstructions?.action_form?.properties;
+  if (!properties || typeof properties !== "object") return false;
+  return Object.values(properties).some((prop) => {
+    const action = String(prop?.action || "");
+    return (
+      action === "TRANSACTION_COMPLETE" ||
+      action === "RETRY_TRANSACTION" ||
+      action === "PRINT_MERCHANT_RECEIPT" ||
+      action === "PRINT_CUSTOMER_RECEIPT" ||
+      action === "TEST_ACTION"
+    );
+  });
+}
+
+function isCancelLike({ key, label, action }) {
+  const blob = `${key || ""} ${label || ""} ${action || ""}`.toLowerCase();
+  return /cancel/.test(blob);
+}
+
+async function printReceiptSafe(receiptText, documentTitle) {
+  const result = await printSciReceiptText(receiptText, { documentTitle });
+  if (!result?.success) {
+    toast.error(result?.message || "Receipt print failed");
+  }
+  return result;
+}
+
+async function runAutoActions(transaction, printedRefs) {
   const actions = Array.isArray(transaction?.posInstructions?.auto_actions)
     ? transaction.posInstructions.auto_actions
     : [];
   for (const action of actions) {
     const name = String(action || "");
     if (name === "PRINT_MERCHANT_RECEIPT") {
-      await printSciReceiptText(transaction.merchantReceipt, {
-        documentTitle: "MERCHANT RECEIPT (SIGNATURE)",
-      });
+      printedRefs.merchant.current = true;
+      await printReceiptSafe(transaction.merchantReceipt, "MERCHANT RECEIPT");
     } else if (name === "PRINT_CUSTOMER_RECEIPT") {
-      await printSciReceiptText(transaction.customerReceipt, {
-        documentTitle: "CUSTOMER RECEIPT",
-      });
+      printedRefs.customer.current = true;
+      await printReceiptSafe(transaction.customerReceipt, "CUSTOMER RECEIPT");
     }
   }
 }
@@ -137,6 +177,12 @@ export default function Mx51TransactionPanel({
   onAbort,
   className = "",
 }) {
+  const { menuConfig } = useMenuContext();
+  const mx51Config = useMemo(
+    () => resolvePosPaymentsConfig(menuConfig).mx51,
+    [menuConfig],
+  );
+
   const [transaction, setTransaction] = useState(null);
   // starting | pending | awaiting_pos | finalised | error | override
   const [phase, setPhase] = useState("starting");
@@ -152,6 +198,8 @@ export default function Mx51TransactionPanel({
   const onAbortRef = useRef(onAbort);
   const amountCentsRef = useRef(amountCents);
   const transactionIdRef = useRef("");
+  const printedMerchantRef = useRef(false);
+  const printedCustomerRef = useRef(false);
 
   onFinalisedRef.current = onFinalised;
   onAbortRef.current = onAbort;
@@ -162,30 +210,43 @@ export default function Mx51TransactionPanel({
     loopGenRef.current += 1;
   }, []);
 
-  const enterOverride = useCallback((reason) => {
-    stop();
-    setOverrideReason(
-      reason ||
-        "No confirmed outcome from the terminal. Check the terminal or receipt, then confirm below.",
-    );
-    setPhase("override");
-    setIsBusy(false);
-  }, [stop]);
+  const enterOverride = useCallback(
+    (reason) => {
+      stop();
+      setOverrideReason(
+        reason ||
+          "No confirmed outcome from the terminal. Check the terminal or receipt, then confirm below.",
+      );
+      setPhase("override");
+      setIsBusy(false);
+    },
+    [stop],
+  );
 
   const applyTransaction = useCallback(async (txn) => {
     if (!txn) return null;
     setTransaction(txn);
     if (txn.id) transactionIdRef.current = String(txn.id);
     lastSuccessAtRef.current = Date.now();
-    await runAutoActions(txn);
+    await runAutoActions(txn, {
+      merchant: printedMerchantRef,
+      customer: printedCustomerRef,
+    });
 
     const status = String(txn.status || "").toUpperCase();
     if (status === "FINALISED") {
       cancelStartedAtRef.current = null;
+      // Keep Done / Retry Action Framework buttons on cancel/timeout finals.
+      if (hasMerchantCompletionActions(txn)) {
+        setPhase("awaiting_pos");
+        return "awaiting_pos";
+      }
       setPhase("finalised");
       onFinalisedRef.current?.(txn);
       return "finalised";
     }
+    // AWAITING_POS (e.g. signature) stops the long-poll until the merchant acts.
+    // PENDING may still include Cancel via action_form — keep polling.
     if (status === "AWAITING_POS") {
       setPhase("awaiting_pos");
       return "awaiting_pos";
@@ -208,7 +269,11 @@ export default function Mx51TransactionPanel({
         await applyTransaction(recovery.transaction);
         return { recovered: true, result: recovery };
       }
-      return { recovered: false, result: recovery, transaction: recovery.transaction };
+      return {
+        recovered: false,
+        result: recovery,
+        transaction: recovery.transaction,
+      };
     },
     [applyTransaction],
   );
@@ -256,8 +321,9 @@ export default function Mx51TransactionPanel({
         if (!result.success) {
           consecutiveFailures += 1;
           if (isMx51DeviceNotConnectedError(result)) {
-            // Terminal offline mid-flow — merchant may still need override if card went through.
-            if (consecutiveFailures >= MX51_CONSECUTIVE_POLL_FAILURES_FOR_OVERRIDE) {
+            if (
+              consecutiveFailures >= MX51_CONSECUTIVE_POLL_FAILURES_FOR_OVERRIDE
+            ) {
               enterOverride(
                 `${MX51_NETWORK_HINT} If the customer was already charged, confirm below.`,
               );
@@ -280,13 +346,11 @@ export default function Mx51TransactionPanel({
             return;
           }
 
-          // Brief backoff then retry poll.
           await new Promise((r) => setTimeout(r, 1000));
           continue;
         }
 
         consecutiveFailures = 0;
-        // Expected long-poll timeout still proves connectivity.
         lastSuccessAtRef.current = Date.now();
 
         if (result.timedOut || !result.transaction) {
@@ -329,6 +393,8 @@ export default function Mx51TransactionPanel({
     const cents = Math.round(Number(amountCentsRef.current));
     cancelStartedAtRef.current = null;
     transactionIdRef.current = "";
+    printedMerchantRef.current = false;
+    printedCustomerRef.current = false;
     setIsBusy(true);
     setErrorMessage("");
     setOverrideReason("");
@@ -378,8 +444,11 @@ export default function Mx51TransactionPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- avoid aborting poll on parent re-render
   }, [autoStart, amountCents]);
 
-  async function handleSubmitUrl({ submitUrl, inputValues }) {
+  async function handleSubmitUrl({ submitUrl, inputValues, key, label }) {
     if (!transaction?.id || isBusy) return;
+    if (isCancelLike({ key, label })) {
+      cancelStartedAtRef.current = Date.now();
+    }
     setIsBusy(true);
     try {
       const result = await submitMx51Action({
@@ -410,22 +479,72 @@ export default function Mx51TransactionPanel({
     }
   }
 
-  async function handleLocalAction({ action }) {
+  async function handleLocalAction({ action, key, label }) {
     const name = String(action || "");
+    if (isCancelLike({ key, label, action: name })) {
+      cancelStartedAtRef.current = Date.now();
+      if (!transaction?.id) {
+        stop();
+        onAbortRef.current?.();
+        return;
+      }
+      setIsBusy(true);
+      try {
+        const result = await cancelMx51Transaction({
+          transactionId: transaction.id,
+        });
+        if (result.success && result.transaction) {
+          const state = await applyTransaction(result.transaction);
+          if (state === "pending") {
+            setIsBusy(false);
+            await pollUntilStopped(
+              result.transaction.id,
+              nextMinVersion(result.transaction, 2),
+            );
+            return;
+          }
+          return;
+        }
+        toast.error(result.error || "Cancel request failed — waiting for outcome");
+        setIsBusy(false);
+        await pollUntilStopped(
+          transaction.id,
+          nextMinVersion(transaction, 2),
+        );
+      } finally {
+        setIsBusy(false);
+      }
+      return;
+    }
+
     if (name === "PRINT_MERCHANT_RECEIPT") {
-      await printSciReceiptText(transaction?.merchantReceipt, {
-        documentTitle: "MERCHANT RECEIPT",
-      });
+      printedMerchantRef.current = true;
+      await printReceiptSafe(transaction?.merchantReceipt, "MERCHANT RECEIPT");
       return;
     }
     if (name === "PRINT_CUSTOMER_RECEIPT") {
-      await printSciReceiptText(transaction?.customerReceipt, {
-        documentTitle: "CUSTOMER RECEIPT",
-      });
+      printedCustomerRef.current = true;
+      await printReceiptSafe(transaction?.customerReceipt, "CUSTOMER RECEIPT");
       return;
     }
     if (name === "TRANSACTION_COMPLETE" || name === "TEST_ACTION") {
-      if (transaction?.status === "FINALISED") {
+      if (String(transaction?.status || "").toUpperCase() === "FINALISED") {
+        // Print remaining receipts before handing off (integrated txn requirement).
+        if (transaction?.merchantReceipt && !printedMerchantRef.current) {
+          printedMerchantRef.current = true;
+          await printReceiptSafe(
+            transaction.merchantReceipt,
+            "MERCHANT RECEIPT",
+          );
+        }
+        if (transaction?.customerReceipt && !printedCustomerRef.current) {
+          printedCustomerRef.current = true;
+          await printReceiptSafe(
+            transaction.customerReceipt,
+            "CUSTOMER RECEIPT",
+          );
+        }
+        setPhase("finalised");
         onFinalisedRef.current?.(transaction);
       } else {
         toast(name === "TEST_ACTION" ? "Test action OK" : "Transaction complete");
@@ -437,42 +556,6 @@ export default function Mx51TransactionPanel({
       return;
     }
     toast(`Unhandled action: ${name}`);
-  }
-
-  async function handleCancel() {
-    if (!transaction?.id) {
-      stop();
-      onAbortRef.current?.();
-      return;
-    }
-    setIsBusy(true);
-    cancelStartedAtRef.current = Date.now();
-    try {
-      const result = await cancelMx51Transaction({
-        transactionId: transaction.id,
-      });
-      if (result.success && result.transaction) {
-        const state = await applyTransaction(result.transaction);
-        if (state === "pending") {
-          setIsBusy(false);
-          await pollUntilStopped(
-            result.transaction.id,
-            nextMinVersion(result.transaction, 2),
-          );
-          return;
-        }
-        return;
-      }
-      // Cancel call failed — still wait briefly then override if needed.
-      toast.error(result.error || "Cancel request failed — waiting for outcome");
-      setIsBusy(false);
-      await pollUntilStopped(
-        transaction.id,
-        nextMinVersion(transaction, 2),
-      );
-    } finally {
-      setIsBusy(false);
-    }
   }
 
   function handleOverrideYes() {
@@ -519,7 +602,9 @@ export default function Mx51TransactionPanel({
           ? "Action required"
           : phase === "starting"
             ? "Starting payment"
-            : "Card payment";
+            : phase === "finalised"
+              ? "Payment complete"
+              : "Card payment";
 
   const message =
     phase === "override"
@@ -535,7 +620,83 @@ export default function Mx51TransactionPanel({
               : errorMessage || "—");
 
   const showWaitingChrome =
-    phase === "starting" || phase === "pending" || phase === "finalised";
+    (phase === "starting" || phase === "pending") &&
+    !hasActionForm(transaction);
+  const showActionForm =
+    (phase === "awaiting_pos" || phase === "pending") &&
+    hasActionForm(transaction);
+
+  const detailRows = [
+    {
+      label: "Pairing ID",
+      value: mx51Config.pairingId || "—",
+    },
+    {
+      label: "TID",
+      value: mx51Config.tid || "—",
+    },
+    {
+      label: "Transaction ID",
+      value: transaction?.id || transactionIdRef.current || "—",
+    },
+    {
+      label: "Transaction Version",
+      value:
+        transaction?.version != null && Number.isFinite(Number(transaction.version))
+          ? String(transaction.version)
+          : "—",
+    },
+  ];
+
+  // Merge SCI action_form.details when present (prefer SCI values for matching keys).
+  const sciDetails =
+    transaction?.posInstructions?.action_form?.details &&
+    typeof transaction.posInstructions.action_form.details === "object"
+      ? transaction.posInstructions.action_form.details
+      : null;
+
+  const footerRows = sciDetails
+    ? [
+        {
+          label: "Pairing ID",
+          value:
+            sciDetails["Pairing ID"] ||
+            sciDetails.pairing_id ||
+            sciDetails.pairingId ||
+            mx51Config.pairingId ||
+            "—",
+        },
+        {
+          label: "TID",
+          value:
+            sciDetails.TID ||
+            sciDetails.tid ||
+            sciDetails["Terminal ID"] ||
+            mx51Config.tid ||
+            "—",
+        },
+        {
+          label: "Transaction ID",
+          value:
+            sciDetails["Transaction ID"] ||
+            sciDetails.transaction_id ||
+            sciDetails.transactionId ||
+            transaction?.id ||
+            transactionIdRef.current ||
+            "—",
+        },
+        {
+          label: "Transaction Version",
+          value:
+            sciDetails["Transaction Version"] ||
+            sciDetails.transaction_version ||
+            sciDetails.version ||
+            (transaction?.version != null
+              ? String(transaction.version)
+              : "—"),
+        },
+      ]
+    : detailRows;
 
   return (
     <div
@@ -550,19 +711,19 @@ export default function Mx51TransactionPanel({
           {message}
         </p>
 
-        {showWaitingChrome && (phase === "starting" || phase === "pending") ? (
+        {showWaitingChrome ? (
           <div className="mt-5 flex items-center gap-2 text-sm text-white/75 md:mt-6 md:text-base">
             <Loader2 className="size-4 animate-spin md:size-5" aria-hidden />
             <span>Waiting on EFTPOS…</span>
           </div>
         ) : null}
 
-        {phase === "awaiting_pos" &&
-        transaction?.posInstructions?.action_form ? (
+        {showActionForm ? (
           <div className="mt-6 w-full max-w-sm text-left md:mt-8">
             <Mx51ActionForm
               actionForm={transaction.posInstructions.action_form}
               disabled={isBusy}
+              hideDetails
               onSubmitUrl={handleSubmitUrl}
               onLocalAction={handleLocalAction}
               buttonClassName="min-h-[3rem] w-full text-base md:min-h-[3.5rem] md:text-lg"
@@ -638,32 +799,17 @@ export default function Mx51TransactionPanel({
             </button>
           </div>
         ) : null}
-
-        {(transaction?.id || transactionIdRef.current) &&
-        phase !== "error" ? (
-          <p className="mt-5 max-w-sm break-all font-mono text-[10px] leading-snug text-white/45 md:mt-6 md:text-[11px]">
-            {transaction?.id || transactionIdRef.current}
-            {transaction?.version != null ? ` · v${transaction.version}` : ""}
-          </p>
-        ) : null}
       </div>
 
-      {phase === "pending" || phase === "starting" ? (
-        <button
-          type="button"
-          onClick={handleCancel}
-          disabled={isBusy && phase === "starting"}
-          className="mt-4 flex min-h-[3rem] w-full items-center justify-center rounded-lg border border-white/35 bg-white/10 text-sm font-bold uppercase tracking-wide text-white transition-colors hover:bg-white/15 disabled:opacity-60 md:mt-6 md:min-h-[3.75rem] md:text-base"
-        >
-          Cancel on terminal
-        </button>
-      ) : null}
-
-      {phase === "awaiting_pos" ? (
-        <p className="mt-4 text-center text-xs text-white/60 md:mt-5 md:text-sm">
-          Follow the on-screen actions from Simple Cloud Integration.
-        </p>
-      ) : null}
+      {/* Always-visible certification footer */}
+      <dl className="mt-4 space-y-1 border-t border-white/20 pt-3 text-left text-[11px] text-white/65 md:mt-5 md:text-xs">
+        {footerRows.map((row) => (
+          <div key={row.label} className="flex justify-between gap-3">
+            <dt>{row.label}</dt>
+            <dd className="break-all text-right font-mono">{String(row.value)}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
