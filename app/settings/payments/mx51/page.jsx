@@ -7,11 +7,11 @@
  * 1. Enable mx51 for the store in easymenu Admin → POS → Payments.
  * 2. On the terminal: Manage POS pairing → Simple Cloud Integration → code.
  * 3. Enter the code here (optional nickname). Confirm matching confirmation codes
- *    on the terminal, then tap Test pairing (pairing-info) to activate.
+ *    on the terminal — this page auto-polls pairing-info until active (or tap Test pairing).
  * 4. Run a test purchase (Action Framework + signature).
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { CheckCircle2, Circle, Loader2, XCircle } from "lucide-react";
@@ -106,6 +106,70 @@ export default function Mx51PaymentSettingsPage() {
   const purchaseAmountCents = Math.round(
     Number(String(purchaseAmountDollars).replace(/[^0-9.]/g, "")) * 100,
   );
+  const activatingPairingRef = useRef(false);
+
+  async function activatePairingFromInfo(result) {
+    setTestStatus("success");
+    setTestMessage(result?.message || "Pairing is active");
+    setConfirmationCode("");
+    setPairStatus("success");
+    setPairMessage("Terminal paired successfully");
+    await syncCatalogFromServer({ ownerEmail: userData?.ownerEmail });
+    toast.success("Terminal paired successfully");
+  }
+
+  // Terminal confirm does not push to the POS — poll pairing-info until SCI reports active.
+  useEffect(() => {
+    if (!isAwaitingTerminalConfirm || !dataLoaded || isUnpairing) return undefined;
+
+    let cancelled = false;
+    let timeoutId = null;
+    const startedAt = Date.now();
+    const POLL_MS = 2500;
+    const MAX_MS = 120_000;
+
+    setTestStatus("inProgress");
+    setTestMessage("Waiting for terminal to confirm…");
+
+    async function pollPairingActive() {
+      if (cancelled || activatingPairingRef.current) return;
+
+      try {
+        const result = await getMx51PairingInfo();
+        if (cancelled) return;
+        if (result?.success && result?.active) {
+          activatingPairingRef.current = true;
+          try {
+            await activatePairingFromInfo(result);
+          } finally {
+            activatingPairingRef.current = false;
+          }
+          return;
+        }
+        // Expected until the merchant confirms on the terminal — keep a stable message.
+      } catch {
+        // Ignore poll errors while awaiting confirm.
+      }
+
+      if (cancelled) return;
+      if (Date.now() - startedAt >= MAX_MS) {
+        setTestStatus("failure");
+        setTestMessage(
+          "Still waiting. Confirm on the terminal, then tap Test pairing.",
+        );
+        return;
+      }
+      timeoutId = setTimeout(pollPairingActive, POLL_MS);
+    }
+
+    pollPairingActive();
+
+    return () => {
+      cancelled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- poll while awaiting confirm only
+  }, [isAwaitingTerminalConfirm, dataLoaded, isUnpairing]);
 
   async function handlePair() {
     const code = String(pairingCode ?? "").trim();
@@ -178,11 +242,7 @@ export default function Mx51PaymentSettingsPage() {
         );
       }
 
-      setTestStatus("success");
-      setTestMessage(result.message || "Pairing is active");
-      setConfirmationCode("");
-      await syncCatalogFromServer({ ownerEmail: userData?.ownerEmail });
-      toast.success("Terminal paired successfully");
+      await activatePairingFromInfo(result);
     } catch (error) {
       const message =
         error?.message ||
@@ -377,13 +437,14 @@ export default function Mx51PaymentSettingsPage() {
                       </p>
                       <p className="mt-2 text-sm text-amber-800">
                         Check this matches the terminal, then confirm pairing on
-                        the terminal to activate it.
+                        the terminal. This screen updates automatically when
+                        pairing becomes active.
                       </p>
                     </>
                   ) : (
                     <p className="mt-2 text-sm text-amber-800">
                       {pairMessage ||
-                        "Confirm pairing on the terminal, then tap Test pairing."}
+                        "Confirm pairing on the terminal. This screen updates automatically when pairing becomes active."}
                     </p>
                   )}
                 </div>
