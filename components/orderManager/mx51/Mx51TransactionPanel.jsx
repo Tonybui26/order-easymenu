@@ -139,6 +139,16 @@ function isCancelLike({ key, label, action }) {
   return /cancel/.test(blob);
 }
 
+/** Drop leading SCI status emoji/symbols — the panel already has a center status icon. */
+function stripSciStatusDecorators(text) {
+  return String(text || "")
+    .replace(
+      /^(?:[\s\uFE0F\u200D]*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}✅❌✔️✓✖✕⚠️🟢🔴])+[\s]*/gu,
+      "",
+    )
+    .trim();
+}
+
 async function printReceiptSafe(receiptText, documentTitle) {
   const result = await printSciReceiptText(receiptText, { documentTitle });
   if (!result?.success) {
@@ -189,6 +199,8 @@ export default function Mx51TransactionPanel({
   const [errorMessage, setErrorMessage] = useState("");
   const [isBusy, setIsBusy] = useState(false);
   const [overrideReason, setOverrideReason] = useState("");
+  /** After Cancel is tapped, keep Cancel hidden until this purchase ends / restarts. */
+  const [cancelRequested, setCancelRequested] = useState(false);
 
   const abortRef = useRef(false);
   const loopGenRef = useRef(0);
@@ -395,6 +407,7 @@ export default function Mx51TransactionPanel({
     transactionIdRef.current = "";
     printedMerchantRef.current = false;
     printedCustomerRef.current = false;
+    setCancelRequested(false);
     setIsBusy(true);
     setErrorMessage("");
     setOverrideReason("");
@@ -418,6 +431,8 @@ export default function Mx51TransactionPanel({
       const txn = created.transaction;
       transactionIdRef.current = txn.id;
       const state = await applyTransaction(txn);
+      // Allow Action Framework Cancel while waiting for card (don't keep form disabled).
+      if (loopGenRef.current === gen) setIsBusy(false);
       if (state === "finalised" || state === "awaiting_pos") return;
 
       await pollUntilStopped(txn.id, nextMinVersion(txn, 2));
@@ -448,6 +463,7 @@ export default function Mx51TransactionPanel({
     if (!transaction?.id || isBusy) return;
     if (isCancelLike({ key, label })) {
       cancelStartedAtRef.current = Date.now();
+      setCancelRequested(true);
     }
     setIsBusy(true);
     try {
@@ -483,6 +499,7 @@ export default function Mx51TransactionPanel({
     const name = String(action || "");
     if (isCancelLike({ key, label, action: name })) {
       cancelStartedAtRef.current = Date.now();
+      setCancelRequested(true);
       if (!transaction?.id) {
         stop();
         onAbortRef.current?.();
@@ -606,22 +623,30 @@ export default function Mx51TransactionPanel({
               ? "Payment complete"
               : "Card payment";
 
-  const message =
+  const rawMessage =
     phase === "override"
       ? overrideReason ||
         "Check the terminal screen or receipt, then confirm."
-      : transaction?.message ||
-        (phase === "starting"
-          ? "Connecting to the terminal…"
-          : phase === "pending"
-            ? "Waiting for customer to present card…"
-            : phase === "awaiting_pos"
-              ? "Follow the steps below on this screen."
-              : errorMessage || "—");
+      : cancelRequested && (phase === "pending" || phase === "starting")
+        ? "Cancelling transaction on the terminal…"
+        : transaction?.message ||
+          (phase === "starting"
+            ? "Connecting to the terminal…"
+            : phase === "pending"
+              ? "Waiting for customer to present card…"
+              : phase === "awaiting_pos"
+                ? "Follow the steps below on this screen."
+                : errorMessage || "—");
+  const message = stripSciStatusDecorators(rawMessage);
 
   const showWaitingChrome =
     (phase === "starting" || phase === "pending") &&
-    !hasActionForm(transaction);
+    (cancelRequested || !hasActionForm(transaction));
+
+  const headlineWithCancel =
+    cancelRequested && (phase === "pending" || phase === "starting")
+      ? "Cancelling"
+      : headline;
   const showActionForm =
     (phase === "awaiting_pos" || phase === "pending") &&
     hasActionForm(transaction);
@@ -705,7 +730,7 @@ export default function Mx51TransactionPanel({
       <div className="flex flex-1 flex-col items-center justify-center text-center">
         <Mx51StatusIcon phase={phase} />
 
-        <h2 className="text-xl font-bold md:text-2xl">{headline}</h2>
+        <h2 className="text-xl font-bold md:text-2xl">{headlineWithCancel}</h2>
 
         <p className="mt-3 max-w-sm text-base font-medium leading-snug text-white/95 md:mt-4 md:text-lg">
           {message}
@@ -714,7 +739,9 @@ export default function Mx51TransactionPanel({
         {showWaitingChrome ? (
           <div className="mt-5 flex items-center gap-2 text-sm text-white/75 md:mt-6 md:text-base">
             <Loader2 className="size-4 animate-spin md:size-5" aria-hidden />
-            <span>Waiting on EFTPOS…</span>
+            <span>
+              {cancelRequested ? "Waiting for terminal…" : "Waiting on EFTPOS…"}
+            </span>
           </div>
         ) : null}
 
@@ -723,6 +750,7 @@ export default function Mx51TransactionPanel({
             <Mx51ActionForm
               actionForm={transaction.posInstructions.action_form}
               disabled={isBusy}
+              hideCancel={cancelRequested}
               hideDetails
               onSubmitUrl={handleSubmitUrl}
               onLocalAction={handleLocalAction}

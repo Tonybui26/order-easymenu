@@ -2,6 +2,21 @@
 
 import { useMemo, useState } from "react";
 
+/** Drop leading SCI status emoji/symbols — panel already shows a center status icon. */
+function stripSciStatusDecorators(text) {
+  return String(text || "")
+    .replace(
+      /^(?:[\s\uFE0F\u200D]*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}✅❌✔️✓✖✕⚠️🟢🔴])+[\s]*/gu,
+      "",
+    )
+    .trim();
+}
+
+function isCancelLike(key, label, action) {
+  const blob = `${key || ""} ${label || ""} ${action || ""}`.toLowerCase();
+  return /cancel/.test(blob);
+}
+
 /**
  * Renders SCI Action Framework action_form (layout + properties + details).
  * Buttons with submit_url call onSubmitUrl; local `action` values call onLocalAction.
@@ -9,6 +24,7 @@ import { useMemo, useState } from "react";
 export default function Mx51ActionForm({
   actionForm,
   disabled = false,
+  hideCancel = false,
   hideDetails = false,
   onSubmitUrl,
   onLocalAction,
@@ -42,10 +58,12 @@ export default function Mx51ActionForm({
     const type = String(prop.type || "").toLowerCase();
 
     if (type === "text") {
+      const text = stripSciStatusDecorators(prop.text || "");
+      if (!text) return null;
       return (
         <p key={key} className="text-base leading-snug text-white md:text-lg">
           {label ? <span className="font-semibold">{label}: </span> : null}
-          {String(prop.text || "")}
+          {text}
         </p>
       );
     }
@@ -72,6 +90,11 @@ export default function Mx51ActionForm({
       const mime = String(prop.mime || "image/png");
       const data = String(prop.data || "");
       if (!data) return null;
+      // Skip tiny status-style images; signature / receipt images still show.
+      const keyBlob = `${key} ${label || ""}`.toLowerCase();
+      if (/status|icon|result|approved|declined|cancel/.test(keyBlob)) {
+        return null;
+      }
       const src =
         String(prop.encoding || "").toLowerCase() === "base64"
           ? `data:${mime};base64,${data}`
@@ -92,6 +115,10 @@ export default function Mx51ActionForm({
     if (type === "button") {
       const submitUrl = prop.submit_url ? String(prop.submit_url) : "";
       const action = prop.action ? String(prop.action) : "";
+      const isCancel = isCancelLike(key, label, action);
+      // After Cancel is tapped (or while busy), hide Cancel until the terminal finishes.
+      if (isCancel && (hideCancel || disabled)) return null;
+
       const isPrimary =
         /approve/i.test(key) ||
         /approve/i.test(label || "") ||
