@@ -9,7 +9,16 @@ function stripSciStatusDecorators(text) {
       /^(?:[\s\uFE0F\u200D]*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}✅❌✔️✓✖✕⚠️🟢🔴])+[\s]*/gu,
       "",
     )
+    .replace(/^\([^)]+\)\s*/g, "")
     .trim();
+}
+
+function simplifySciText(text) {
+  const cleaned = stripSciStatusDecorators(text);
+  if (/transaction[_\s-]?cancelled|user cancelled/i.test(String(text || ""))) {
+    return "Transaction cancelled";
+  }
+  return cleaned;
 }
 
 function isCancelLike(key, label, action) {
@@ -58,7 +67,7 @@ export default function Mx51ActionForm({
     const type = String(prop.type || "").toLowerCase();
 
     if (type === "text") {
-      const text = stripSciStatusDecorators(prop.text || "");
+      const text = simplifySciText(prop.text || "");
       if (!text) return null;
       return (
         <p key={key} className="text-base leading-snug text-white md:text-lg">

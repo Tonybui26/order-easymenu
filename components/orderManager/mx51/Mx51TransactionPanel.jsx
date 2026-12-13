@@ -18,6 +18,7 @@ import {
   Nfc,
   PenLine,
   WifiOff,
+  XCircle,
 } from "lucide-react";
 import { useMenuContext } from "@/components/context/MenuContext";
 import {
@@ -42,6 +43,22 @@ import Mx51ActionForm from "./Mx51ActionForm";
 function Mx51StatusIcon({ phase }) {
   const wrapClass =
     "relative mb-5 flex size-20 items-center justify-center rounded-full bg-white/15 md:mb-6 md:size-24";
+
+  if (phase === "cancelled" || phase === "declined") {
+    return (
+      <div className={wrapClass}>
+        <XCircle className="size-10 text-red-200 md:size-12" strokeWidth={1.75} />
+      </div>
+    );
+  }
+
+  if (phase === "approved") {
+    return (
+      <div className={wrapClass}>
+        <CheckCircle2 className="size-10 text-emerald-300 md:size-12" strokeWidth={1.75} />
+      </div>
+    );
+  }
 
   if (phase === "awaiting_pos") {
     return (
@@ -147,6 +164,39 @@ function stripSciStatusDecorators(text) {
       "",
     )
     .trim();
+}
+
+/** Simplify SCI outcome copy, e.g. "(TRANSACTION_CANCELLED) Transaction user cancelled". */
+function simplifySciMessage(text, transaction) {
+  const cleaned = stripSciStatusDecorators(text)
+    .replace(/^\([^)]+\)\s*/g, "")
+    .trim();
+
+  if (
+    transaction?.cancelled ||
+    /transaction[_\s-]?cancelled|user cancelled/i.test(String(text || ""))
+  ) {
+    return "Transaction cancelled";
+  }
+  if (transaction?.declined) {
+    return cleaned || "Transaction declined";
+  }
+  if (transaction?.approved) {
+    return cleaned || "Approved";
+  }
+  return cleaned;
+}
+
+function resolveStatusIconPhase(phase, transaction) {
+  if (
+    (phase === "awaiting_pos" || phase === "finalised") &&
+    transaction?.status === "FINALISED"
+  ) {
+    if (transaction.cancelled) return "cancelled";
+    if (transaction.declined) return "declined";
+    if (transaction.approved) return "approved";
+  }
+  return phase;
 }
 
 async function printReceiptSafe(receiptText, documentTitle) {
@@ -610,18 +660,29 @@ export default function Mx51TransactionPanel({
     await pollUntilStopped(id, minVersion);
   }
 
+  const isFinalOutcome =
+    String(transaction?.status || "").toUpperCase() === "FINALISED";
+
   const headline =
     phase === "override"
       ? "Outcome unknown"
       : phase === "error"
         ? "Connection issue"
-        : phase === "awaiting_pos"
-          ? "Action required"
-          : phase === "starting"
-            ? "Starting payment"
-            : phase === "finalised"
-              ? "Payment complete"
-              : "Card payment";
+        : cancelRequested && (phase === "pending" || phase === "starting")
+          ? "Cancelling"
+          : isFinalOutcome && transaction?.cancelled
+            ? "Cancelled"
+            : isFinalOutcome && transaction?.declined
+              ? "Declined"
+              : isFinalOutcome && transaction?.approved
+                ? "Approved"
+                : phase === "awaiting_pos"
+                  ? "Action required"
+                  : phase === "starting"
+                    ? "Starting payment"
+                    : phase === "finalised"
+                      ? "Payment complete"
+                      : "Card payment";
 
   const rawMessage =
     phase === "override"
@@ -637,16 +698,12 @@ export default function Mx51TransactionPanel({
               : phase === "awaiting_pos"
                 ? "Follow the steps below on this screen."
                 : errorMessage || "—");
-  const message = stripSciStatusDecorators(rawMessage);
+  const message = simplifySciMessage(rawMessage, transaction);
+  const statusIconPhase = resolveStatusIconPhase(phase, transaction);
 
   const showWaitingChrome =
     (phase === "starting" || phase === "pending") &&
     (cancelRequested || !hasActionForm(transaction));
-
-  const headlineWithCancel =
-    cancelRequested && (phase === "pending" || phase === "starting")
-      ? "Cancelling"
-      : headline;
   const showActionForm =
     (phase === "awaiting_pos" || phase === "pending") &&
     hasActionForm(transaction);
@@ -728,9 +785,9 @@ export default function Mx51TransactionPanel({
       className={`flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-white md:p-5 ${className}`}
     >
       <div className="flex flex-1 flex-col items-center justify-center text-center">
-        <Mx51StatusIcon phase={phase} />
+        <Mx51StatusIcon phase={statusIconPhase} />
 
-        <h2 className="text-xl font-bold md:text-2xl">{headlineWithCancel}</h2>
+        <h2 className="text-xl font-bold md:text-2xl">{headline}</h2>
 
         <p className="mt-3 max-w-sm text-base font-medium leading-snug text-white/95 md:mt-4 md:text-lg">
           {message}
