@@ -93,11 +93,14 @@ import {
   NEW_ORDER_ALERTS_MUTED_CHANGED_EVENT,
 } from "@/lib/utils/newOrderAlerts";
 import { getAutoPrintingEnabled } from "@/lib/utils/autoPrinting";
-import { KITCHEN_DISPLAY_HIDDEN_VIEW_MODES } from "@/lib/utils/kitchenDisplay";
+import {
+  getKitchenDisplayEnabled,
+  KITCHEN_DISPLAY_HIDDEN_VIEW_MODES,
+} from "@/lib/utils/kitchenDisplay";
 import { isTakeawayOrder } from "@/lib/helper/orderType";
 import {
-  isNotificationWorthyOrder,
-  isUnpreparedNewOrder,
+  isLiveOrderNotificationCandidate,
+  isPosPreparingKitchenTicket,
 } from "@/lib/helper/liveOrderNotifications";
 import {
   autoPrintAndPrepareOrder,
@@ -305,10 +308,12 @@ export default function LiveOrderTerminal() {
       }
 
       // Check for new orders since last dismissal (not just last poll).
-      // Also release dismissed-but-still-unprepared orders after 3 minutes
+      // Also release dismissed-but-still-alertable orders after 3 minutes
       // so the same full-screen alert can re-fire (mute respected below).
+      // KDS on: POS Preparing tickets are alertable too; KDS off: unchanged.
       const now = Date.now();
       const isMutedForRealert = getNewOrderAlertsMuted();
+      const kitchenDisplayOn = getKitchenDisplayEnabled();
       const activeOrdersById = new Map(
         activeOrders.map((order) => [order._id, order]),
       );
@@ -319,7 +324,11 @@ export default function LiveOrderTerminal() {
           dismissedMap.delete(orderId);
           continue;
         }
-        if (!isNotificationWorthyOrder(order) || !isUnpreparedNewOrder(order)) {
+        if (
+          !isLiveOrderNotificationCandidate(order, {
+            kitchenDisplayEnabled: kitchenDisplayOn,
+          })
+        ) {
           dismissedMap.delete(orderId);
           continue;
         }
@@ -338,7 +347,9 @@ export default function LiveOrderTerminal() {
       );
       const notificationWorthyOrders = newOrdersSinceLastDismissal.filter(
         (order) =>
-          isNotificationWorthyOrder(order) && isUnpreparedNewOrder(order),
+          isLiveOrderNotificationCandidate(order, {
+            kitchenDisplayEnabled: kitchenDisplayOn,
+          }),
       );
 
       if (notificationWorthyOrders.length > 0) {
@@ -351,9 +362,11 @@ export default function LiveOrderTerminal() {
 
         // Paid QR/online: preparing first, kitchen print in background (no overlay).
         // Pay-later counter orders stay on the manual Prepare + overlay path.
+        // POS tickets are already preparing + printed from POS — never auto-print here.
         if (canAutoPrint) {
           const autoPrintCandidates = notificationWorthyOrders.filter(
             (order) => {
+              if (isPosPreparingKitchenTicket(order)) return false;
               if (isAutoPrintExcludedPayLaterOrder(order)) return false;
               return !printedOrderIdsRef.current.has(order._id);
             },
@@ -429,10 +442,12 @@ export default function LiveOrderTerminal() {
         }
 
         // Overlay + looping sound only for orders that still need staff tap
-        // (pay-later when auto-print on; all notification-worthy when off).
+        // (pay-later when auto-print on; all notification-worthy when off;
+        // KDS POS Preparing tickets always use the overlay path).
         const ordersNeedingOverlay = notificationWorthyOrders.filter(
           (order) => {
             if (autoPreparedIds.has(order._id)) return false;
+            if (isPosPreparingKitchenTicket(order)) return true;
             if (canAutoPrint) return isAutoPrintExcludedPayLaterOrder(order);
             return true;
           },
