@@ -100,8 +100,7 @@ import {
 import { isTakeawayOrder } from "@/lib/helper/orderType";
 import {
   isLiveOrderNotificationCandidate,
-  isPayLaterSelfOrderPreparingTicket,
-  isPosPreparingKitchenTicket,
+  isPreparingKitchenTicket,
 } from "@/lib/helper/liveOrderNotifications";
 import {
   autoPrintAndPrepareOrder,
@@ -311,7 +310,7 @@ export default function LiveOrderTerminal() {
       // Check for new orders since last dismissal (not just last poll).
       // Also release dismissed-but-still-alertable orders after 3 minutes
       // so the same full-screen alert can re-fire (mute respected below).
-      // KDS on: POS Preparing tickets are alertable too; KDS off: unchanged.
+      // KDS on: Preparing tickets (any source/payment); KDS off: unchanged.
       const now = Date.now();
       const isMutedForRealert = getNewOrderAlertsMuted();
       const kitchenDisplayOn = getKitchenDisplayEnabled();
@@ -365,11 +364,11 @@ export default function LiveOrderTerminal() {
 
         // Paid QR/online: preparing first, kitchen print in background (no overlay).
         // Pay-later counter orders stay on the manual Prepare + overlay path.
-        // POS tickets are already preparing + printed from POS — never auto-print here.
+        // KDS never reaches here (canAutoPrint forced off); Preparing tickets overlay only.
         if (canAutoPrint) {
           const autoPrintCandidates = notificationWorthyOrders.filter(
             (order) => {
-              if (isPosPreparingKitchenTicket(order)) return false;
+              if (isPreparingKitchenTicket(order)) return false;
               if (isAutoPrintExcludedPayLaterOrder(order)) return false;
               return !printedOrderIdsRef.current.has(order._id);
             },
@@ -445,13 +444,12 @@ export default function LiveOrderTerminal() {
         }
 
         // Overlay + looping sound only for orders that still need staff tap
-        // (pay-later when auto-print on; all notification-worthy when off;
-        // KDS Preparing tickets — POS or pay-later after Send — always overlay).
+        // (pay-later when auto-print on; all notification-worthy when off).
+        // KDS: every candidate is already Preparing — always overlay.
         const ordersNeedingOverlay = notificationWorthyOrders.filter(
           (order) => {
             if (autoPreparedIds.has(order._id)) return false;
-            if (isPosPreparingKitchenTicket(order)) return true;
-            if (isPayLaterSelfOrderPreparingTicket(order)) return true;
+            if (kitchenDisplayOn) return true;
             if (canAutoPrint) return isAutoPrintExcludedPayLaterOrder(order);
             return true;
           },
