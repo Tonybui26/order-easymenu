@@ -92,6 +92,7 @@ export default function PosChromeHeader({ onLogoClick, onOpenCashDrawer }) {
 
   function handleLogoClick() {
     onLogoClick?.();
+    setKitchenDisplayEnabled(false);
     if (pathname !== homePath) {
       navigate(homePath);
     }
@@ -149,6 +150,9 @@ export default function PosChromeHeader({ onLogoClick, onOpenCashDrawer }) {
                     }
                     if (enableKitchenDisplay) {
                       setKitchenDisplayEnabled(true);
+                    } else if (href) {
+                      // Leaving KDS for Held / printers / etc. restores station prefs.
+                      setKitchenDisplayEnabled(false);
                     }
                     if (href) navigate(href);
                   }}

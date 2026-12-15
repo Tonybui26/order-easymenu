@@ -354,8 +354,10 @@ export default function LiveOrderTerminal() {
 
       if (notificationWorthyOrders.length > 0) {
         const isMuted = isMutedForRealert;
-        // Device-local preference (Settings → Local device settings), not menu config
-        const autoPrintingEnabled = getAutoPrintingEnabled();
+        // Device-local preference (Settings → Local device settings), not menu config.
+        // Kitchen Display never auto-prints — FOH master station owns that.
+        const autoPrintingEnabled =
+          !kitchenDisplayOn && getAutoPrintingEnabled();
         const canAutoPrint =
           autoPrintingEnabled && storeProfile && userData?.ownerEmail;
         const autoPreparedIds = new Set();

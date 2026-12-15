@@ -204,8 +204,12 @@ export default function PosHeaderNavMenu({ className }) {
   function handleSelect(item) {
     setIsOpen(false);
     if (item.id === current.id) return;
+    // KDS on only for the KSD item; any other feature (POS, Live Orders, …)
+    // turns Kitchen Display off and restores Master / Auto-print.
     if (typeof item.kitchenDisplay === "boolean") {
       setKitchenDisplayEnabled(item.kitchenDisplay);
+    } else {
+      setKitchenDisplayEnabled(false);
     }
     navigate(item.href);
   }

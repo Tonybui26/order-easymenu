@@ -26,8 +26,42 @@ import {
   setKitchenDisplayEnabled as persistKitchenDisplayEnabled,
   KITCHEN_DISPLAY_ENABLED_CHANGED_EVENT,
 } from "@/lib/utils/kitchenDisplay";
+import {
+  clearStationPrefsSnapshotBeforeKds,
+  readStationPrefsSnapshotBeforeKds,
+  snapshotStationPrefsBeforeKds,
+} from "@/lib/utils/kdsStationPrefs";
 
 const GlobalAppContext = createContext();
+
+function applyKitchenDisplayStationPrefs(enabled) {
+  if (enabled) {
+    // Preserve prior station role once per KDS session (don't overwrite if
+    // already snapshotted while KDS was on).
+    if (!readStationPrefsSnapshotBeforeKds()) {
+      snapshotStationPrefsBeforeKds({
+        masterDeviceEnabled: getMasterDeviceEnabled(),
+        autoPrintingEnabled: getAutoPrintingEnabled(),
+      });
+    }
+    persistMasterDeviceEnabled(false);
+    persistAutoPrintingEnabled(false);
+    return { masterDeviceEnabled: false, autoPrintingEnabled: false };
+  }
+
+  const snapshot = readStationPrefsSnapshotBeforeKds();
+  clearStationPrefsSnapshotBeforeKds();
+  if (snapshot) {
+    persistMasterDeviceEnabled(snapshot.masterDeviceEnabled);
+    persistAutoPrintingEnabled(snapshot.autoPrintingEnabled);
+    return snapshot;
+  }
+
+  return {
+    masterDeviceEnabled: getMasterDeviceEnabled(),
+    autoPrintingEnabled: getAutoPrintingEnabled(),
+  };
+}
 
 export const GlobalAppContextProvider = ({ children, userData }) => {
   const { data: session, status } = useSession(); // Keep this for status only
@@ -43,9 +77,14 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
   useEffect(() => {
     setNotificationSoundIdState(getNotificationSoundId());
     setNewOrderAlertsMutedState(getNewOrderAlertsMuted());
-    setAutoPrintingEnabledState(getAutoPrintingEnabled());
-    setMasterDeviceEnabledState(getMasterDeviceEnabled());
-    setKitchenDisplayEnabledState(getKitchenDisplayEnabled());
+
+    // Kitchen Display is not the store master/print station. Keep those prefs
+    // off while KDS is on; restore the pre-KDS snapshot when KDS is off.
+    const kdsOn = getKitchenDisplayEnabled();
+    setKitchenDisplayEnabledState(kdsOn);
+    const station = applyKitchenDisplayStationPrefs(kdsOn);
+    setMasterDeviceEnabledState(station.masterDeviceEnabled);
+    setAutoPrintingEnabledState(station.autoPrintingEnabled);
 
     function onSoundChanged(event) {
       const id = event?.detail?.soundId;
@@ -62,6 +101,10 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     }
 
     function onAutoPrintingEnabledChanged(event) {
+      if (getKitchenDisplayEnabled()) {
+        setAutoPrintingEnabledState(false);
+        return;
+      }
       if (typeof event?.detail?.enabled === "boolean") {
         setAutoPrintingEnabledState(event.detail.enabled);
       } else {
@@ -70,6 +113,10 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     }
 
     function onMasterDeviceEnabledChanged(event) {
+      if (getKitchenDisplayEnabled()) {
+        setMasterDeviceEnabledState(false);
+        return;
+      }
       if (typeof event?.detail?.enabled === "boolean") {
         setMasterDeviceEnabledState(event.detail.enabled);
       } else {
@@ -78,11 +125,14 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     }
 
     function onKitchenDisplayEnabledChanged(event) {
-      if (typeof event?.detail?.enabled === "boolean") {
-        setKitchenDisplayEnabledState(event.detail.enabled);
-      } else {
-        setKitchenDisplayEnabledState(getKitchenDisplayEnabled());
-      }
+      const enabled =
+        typeof event?.detail?.enabled === "boolean"
+          ? event.detail.enabled
+          : getKitchenDisplayEnabled();
+      setKitchenDisplayEnabledState(enabled);
+      const station = applyKitchenDisplayStationPrefs(enabled);
+      setMasterDeviceEnabledState(station.masterDeviceEnabled);
+      setAutoPrintingEnabledState(station.autoPrintingEnabled);
     }
 
     window.addEventListener(
@@ -140,18 +190,37 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
   }, []);
 
   const setAutoPrintingEnabled = useCallback((enabled) => {
+    // Kitchen Display ignores auto-print — keep it off while KDS is on.
+    if (getKitchenDisplayEnabled()) {
+      persistAutoPrintingEnabled(false);
+      setAutoPrintingEnabledState(false);
+      return;
+    }
     persistAutoPrintingEnabled(enabled);
     setAutoPrintingEnabledState(getAutoPrintingEnabled());
   }, []);
 
   const setMasterDeviceEnabled = useCallback((enabled) => {
+    // Kitchen Display is never the master alert/print station.
+    if (getKitchenDisplayEnabled()) {
+      persistMasterDeviceEnabled(false);
+      setMasterDeviceEnabledState(false);
+      return;
+    }
     persistMasterDeviceEnabled(enabled);
     setMasterDeviceEnabledState(getMasterDeviceEnabled());
   }, []);
 
   const setKitchenDisplayEnabled = useCallback((enabled) => {
+    const wasEnabled = getKitchenDisplayEnabled();
     persistKitchenDisplayEnabled(enabled);
     setKitchenDisplayEnabledState(getKitchenDisplayEnabled());
+    // Only re-apply station prefs on a real on/off transition (avoids
+    // wiping/restoring when callers set the same value again).
+    if (Boolean(enabled) === wasEnabled) return;
+    const station = applyKitchenDisplayStationPrefs(enabled);
+    setMasterDeviceEnabledState(station.masterDeviceEnabled);
+    setAutoPrintingEnabledState(station.autoPrintingEnabled);
   }, []);
 
   return (

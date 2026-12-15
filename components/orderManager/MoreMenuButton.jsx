@@ -167,6 +167,8 @@ export default function MoreMenuButton({
   }
 
   function handleOpenPos() {
+    // Leaving Kitchen Display for POS restores Master / Auto-print.
+    setKitchenDisplayEnabled(false);
     setShowModal(false);
     navigate(getPosHomePath(menuConfig));
   }
