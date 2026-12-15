@@ -100,6 +100,7 @@ import {
 import { isTakeawayOrder } from "@/lib/helper/orderType";
 import {
   isLiveOrderNotificationCandidate,
+  isPayLaterSelfOrderPreparingTicket,
   isPosPreparingKitchenTicket,
 } from "@/lib/helper/liveOrderNotifications";
 import {
@@ -445,11 +446,12 @@ export default function LiveOrderTerminal() {
 
         // Overlay + looping sound only for orders that still need staff tap
         // (pay-later when auto-print on; all notification-worthy when off;
-        // KDS POS Preparing tickets always use the overlay path).
+        // KDS Preparing tickets — POS or pay-later after Send — always overlay).
         const ordersNeedingOverlay = notificationWorthyOrders.filter(
           (order) => {
             if (autoPreparedIds.has(order._id)) return false;
             if (isPosPreparingKitchenTicket(order)) return true;
+            if (isPayLaterSelfOrderPreparingTicket(order)) return true;
             if (canAutoPrint) return isAutoPrintExcludedPayLaterOrder(order);
             return true;
           },
