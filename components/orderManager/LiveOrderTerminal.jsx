@@ -92,6 +92,12 @@ import {
   getNewOrderAlertsMuted,
   NEW_ORDER_ALERTS_MUTED_CHANGED_EVENT,
 } from "@/lib/utils/newOrderAlerts";
+import {
+  getKdsAlertPopupEnabled,
+  getKdsAlertSoundEnabled,
+  KDS_ALERT_POPUP_ENABLED_CHANGED_EVENT,
+  KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
+} from "@/lib/utils/kdsOrderAlerts";
 import { getAutoPrintingEnabled } from "@/lib/utils/autoPrinting";
 import {
   getKitchenDisplayEnabled,
@@ -312,8 +318,12 @@ export default function LiveOrderTerminal() {
       // so the same full-screen alert can re-fire (mute respected below).
       // KDS on: Preparing tickets (any source/payment); KDS off: unchanged.
       const now = Date.now();
-      const isMutedForRealert = getNewOrderAlertsMuted();
       const kitchenDisplayOn = getKitchenDisplayEnabled();
+      const kdsPopupOn = kitchenDisplayOn ? getKdsAlertPopupEnabled() : true;
+      const kdsSoundOn = kitchenDisplayOn ? getKdsAlertSoundEnabled() : true;
+      const isMutedForRealert = kitchenDisplayOn
+        ? !kdsPopupOn && !kdsSoundOn
+        : getNewOrderAlertsMuted();
       const activeOrdersById = new Map(
         activeOrders.map((order) => [order._id, order]),
       );
@@ -445,7 +455,7 @@ export default function LiveOrderTerminal() {
 
         // Overlay + looping sound only for orders that still need staff tap
         // (pay-later when auto-print on; all notification-worthy when off).
-        // KDS: every candidate is already Preparing — always overlay.
+        // KDS: every candidate is already Preparing — alert channels below.
         const ordersNeedingOverlay = notificationWorthyOrders.filter(
           (order) => {
             if (autoPreparedIds.has(order._id)) return false;
@@ -456,18 +466,39 @@ export default function LiveOrderTerminal() {
         );
 
         if (ordersNeedingOverlay.length > 0) {
-          if (!isMuted) {
-            setNotificationOrderCount(ordersNeedingOverlay.length);
-          }
+          const overlayOrderIds = ordersNeedingOverlay.map(
+            (order) => order._id,
+          );
 
-          if (isMuted) {
-            addDismissedOrderIds(
-              ordersNeedingOverlay.map((order) => order._id),
-            );
-          } else if (!showNotificationRef.current) {
-            setShowNotification(true);
-            showNotificationRef.current = true;
-            playSoundCycle();
+          if (kitchenDisplayOn) {
+            // KDS: independent popup + sound toggles (defaults on).
+            // Popup off + sound on → one-shot chime, auto-dismiss (no loop).
+            if (!kdsPopupOn && !kdsSoundOn) {
+              addDismissedOrderIds(overlayOrderIds);
+            } else if (!kdsPopupOn && kdsSoundOn) {
+              if (soundEnabled) {
+                void playNotificationSoundOnce(notificationSoundId);
+              }
+              addDismissedOrderIds(overlayOrderIds);
+            } else if (!showNotificationRef.current) {
+              setNotificationOrderCount(ordersNeedingOverlay.length);
+              setShowNotification(true);
+              showNotificationRef.current = true;
+              if (kdsSoundOn && soundEnabled) {
+                playSoundCycle();
+              }
+            } else {
+              setNotificationOrderCount(ordersNeedingOverlay.length);
+            }
+          } else if (isMuted) {
+            addDismissedOrderIds(overlayOrderIds);
+          } else {
+            setNotificationOrderCount(ordersNeedingOverlay.length);
+            if (!showNotificationRef.current) {
+              setShowNotification(true);
+              showNotificationRef.current = true;
+              playSoundCycle();
+            }
           }
         }
       }
@@ -983,7 +1014,10 @@ export default function LiveOrderTerminal() {
 
   // Function to play sound continuously with intervals
   const playSoundCycle = () => {
-    if (!soundEnabled || newOrderAlertsMuted || !audioRef.current) return;
+    const soundBlocked = getKitchenDisplayEnabled()
+      ? !getKdsAlertSoundEnabled()
+      : newOrderAlertsMuted;
+    if (!soundEnabled || soundBlocked || !audioRef.current) return;
 
     const playSound = async () => {
       try {
@@ -1058,13 +1092,7 @@ export default function LiveOrderTerminal() {
 
   // Mute on: stop alert and mark current queue as seen (no backlog on unmute)
   useEffect(() => {
-    function handleNewOrderAlertsMutedChanged(event) {
-      const muted =
-        typeof event?.detail?.muted === "boolean"
-          ? event.detail.muted
-          : getNewOrderAlertsMuted();
-      if (!muted) return;
-
+    function dismissActiveAlertAsSeen() {
       setShowNotification(false);
       showNotificationRef.current = false;
       setNotificationOrderCount(0);
@@ -1072,14 +1100,66 @@ export default function LiveOrderTerminal() {
       replaceDismissedOrderIds(ordersRef.current.map((order) => order._id));
     }
 
+    function handleNewOrderAlertsMutedChanged(event) {
+      const muted =
+        typeof event?.detail?.muted === "boolean"
+          ? event.detail.muted
+          : getNewOrderAlertsMuted();
+      if (!muted) return;
+      dismissActiveAlertAsSeen();
+    }
+
+    // KDS: turning popup off while open dismisses the overlay (sound-only uses one-shot).
+    function handleKdsAlertPopupEnabledChanged(event) {
+      if (!getKitchenDisplayEnabled()) return;
+      const enabled =
+        typeof event?.detail?.enabled === "boolean"
+          ? event.detail.enabled
+          : getKdsAlertPopupEnabled();
+      if (enabled) return;
+      setShowNotification(false);
+      showNotificationRef.current = false;
+      setNotificationOrderCount(0);
+      stopSoundCycle();
+      if (!getKdsAlertSoundEnabled()) {
+        replaceDismissedOrderIds(ordersRef.current.map((order) => order._id));
+      }
+    }
+
+    function handleKdsAlertSoundEnabledChanged(event) {
+      if (!getKitchenDisplayEnabled()) return;
+      const enabled =
+        typeof event?.detail?.enabled === "boolean"
+          ? event.detail.enabled
+          : getKdsAlertSoundEnabled();
+      if (enabled) return;
+      stopSoundCycle();
+    }
+
     window.addEventListener(
       NEW_ORDER_ALERTS_MUTED_CHANGED_EVENT,
       handleNewOrderAlertsMutedChanged,
+    );
+    window.addEventListener(
+      KDS_ALERT_POPUP_ENABLED_CHANGED_EVENT,
+      handleKdsAlertPopupEnabledChanged,
+    );
+    window.addEventListener(
+      KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
+      handleKdsAlertSoundEnabledChanged,
     );
     return () => {
       window.removeEventListener(
         NEW_ORDER_ALERTS_MUTED_CHANGED_EVENT,
         handleNewOrderAlertsMutedChanged,
+      );
+      window.removeEventListener(
+        KDS_ALERT_POPUP_ENABLED_CHANGED_EVENT,
+        handleKdsAlertPopupEnabledChanged,
+      );
+      window.removeEventListener(
+        KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
+        handleKdsAlertSoundEnabledChanged,
       );
     };
   }, [replaceDismissedOrderIds]);
@@ -2268,8 +2348,11 @@ export default function LiveOrderTerminal() {
           )}
         </div>
 
-        {/* Notification Overlay */}
-        {showNotification && !newOrderAlertsMuted && (
+        {/* Notification Overlay (KDS uses its own popup toggle; Live Orders uses mute) */}
+        {showNotification &&
+          (kitchenDisplayEnabled
+            ? true
+            : !newOrderAlertsMuted) && (
           <div
             className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-brand_accent"
             onClick={handleNotificationDismiss}

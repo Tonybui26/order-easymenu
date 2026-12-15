@@ -66,6 +66,10 @@ export default function MoreMenuButton({
     setNotificationSoundId,
     newOrderAlertsMuted,
     setNewOrderAlertsMuted,
+    kdsAlertPopupEnabled,
+    setKdsAlertPopupEnabled,
+    kdsAlertSoundEnabled,
+    setKdsAlertSoundEnabled,
     kitchenDisplayEnabled,
     setKitchenDisplayEnabled,
   } = useGlobalAppContext();
@@ -311,17 +315,25 @@ export default function MoreMenuButton({
           },
         ]
       : []),
-    {
-      id: "mute-new-order-alerts",
-      icon: newOrderAlertsMuted ? BellOff : BellRing,
-      title: "New order alerts",
-      description: newOrderAlertsMuted
-        ? "Muted on this device — tap to turn on"
-        : "Banner and sound on — tap to mute",
-      action: () => setNewOrderAlertsMuted(!newOrderAlertsMuted),
-      keepModalOpen: true,
-      isActive: newOrderAlertsMuted,
-    },
+    ...(kitchenDisplayEnabled
+      ? [
+          {
+            id: "kds-new-order-alerts",
+          },
+        ]
+      : [
+          {
+            id: "mute-new-order-alerts",
+            icon: newOrderAlertsMuted ? BellOff : BellRing,
+            title: "New order alerts",
+            description: newOrderAlertsMuted
+              ? "Muted on this device — tap to turn on"
+              : "Banner and sound on — tap to mute",
+            action: () => setNewOrderAlertsMuted(!newOrderAlertsMuted),
+            keepModalOpen: true,
+            isActive: newOrderAlertsMuted,
+          },
+        ]),
     {
       id: "test-notification-sound",
       icon: Volume2,
@@ -392,6 +404,54 @@ export default function MoreMenuButton({
                     key={`divider-${index}`}
                     className="my-2 border-t border-gray-200"
                   />
+                );
+              }
+
+              if (feature.id === "kds-new-order-alerts") {
+                return (
+                  <div
+                    key={feature.id}
+                    className="rounded-lg border border-gray-200 bg-white p-3"
+                  >
+                    <div className="mb-2 flex items-center gap-2">
+                      <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100">
+                        <BellRing className="size-5 text-gray-600" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-medium text-gray-900">
+                          New order alerts
+                        </h4>
+                      </div>
+                    </div>
+                    <div className="divide-y divide-gray-100 rounded-md border border-gray-100">
+                      <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5">
+                        <span className="text-sm font-medium text-gray-800">
+                          Full screen popup
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="toggle toggle-primary toggle-sm"
+                          checked={Boolean(kdsAlertPopupEnabled)}
+                          onChange={(event) =>
+                            setKdsAlertPopupEnabled(event.target.checked)
+                          }
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5">
+                        <span className="text-sm font-medium text-gray-800">
+                          Sound
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="toggle toggle-primary toggle-sm"
+                          checked={Boolean(kdsAlertSoundEnabled)}
+                          onChange={(event) =>
+                            setKdsAlertSoundEnabled(event.target.checked)
+                          }
+                        />
+                      </label>
+                    </div>
+                  </div>
                 );
               }
 

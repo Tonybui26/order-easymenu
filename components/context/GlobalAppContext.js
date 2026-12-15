@@ -31,6 +31,14 @@ import {
   readStationPrefsSnapshotBeforeKds,
   snapshotStationPrefsBeforeKds,
 } from "@/lib/utils/kdsStationPrefs";
+import {
+  getKdsAlertPopupEnabled,
+  setKdsAlertPopupEnabled as persistKdsAlertPopupEnabled,
+  KDS_ALERT_POPUP_ENABLED_CHANGED_EVENT,
+  getKdsAlertSoundEnabled,
+  setKdsAlertSoundEnabled as persistKdsAlertSoundEnabled,
+  KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
+} from "@/lib/utils/kdsOrderAlerts";
 
 const GlobalAppContext = createContext();
 
@@ -73,10 +81,14 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
   const [masterDeviceEnabled, setMasterDeviceEnabledState] = useState(true);
   const [kitchenDisplayEnabled, setKitchenDisplayEnabledState] =
     useState(false);
+  const [kdsAlertPopupEnabled, setKdsAlertPopupEnabledState] = useState(true);
+  const [kdsAlertSoundEnabled, setKdsAlertSoundEnabledState] = useState(true);
 
   useEffect(() => {
     setNotificationSoundIdState(getNotificationSoundId());
     setNewOrderAlertsMutedState(getNewOrderAlertsMuted());
+    setKdsAlertPopupEnabledState(getKdsAlertPopupEnabled());
+    setKdsAlertSoundEnabledState(getKdsAlertSoundEnabled());
 
     // Kitchen Display is not the store master/print station. Keep those prefs
     // off while KDS is on; restore the pre-KDS snapshot when KDS is off.
@@ -135,6 +147,22 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
       setAutoPrintingEnabledState(station.autoPrintingEnabled);
     }
 
+    function onKdsAlertPopupEnabledChanged(event) {
+      if (typeof event?.detail?.enabled === "boolean") {
+        setKdsAlertPopupEnabledState(event.detail.enabled);
+      } else {
+        setKdsAlertPopupEnabledState(getKdsAlertPopupEnabled());
+      }
+    }
+
+    function onKdsAlertSoundEnabledChanged(event) {
+      if (typeof event?.detail?.enabled === "boolean") {
+        setKdsAlertSoundEnabledState(event.detail.enabled);
+      } else {
+        setKdsAlertSoundEnabledState(getKdsAlertSoundEnabled());
+      }
+    }
+
     window.addEventListener(
       "order-manager-notification-sound-changed",
       onSoundChanged,
@@ -154,6 +182,14 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     window.addEventListener(
       KITCHEN_DISPLAY_ENABLED_CHANGED_EVENT,
       onKitchenDisplayEnabledChanged,
+    );
+    window.addEventListener(
+      KDS_ALERT_POPUP_ENABLED_CHANGED_EVENT,
+      onKdsAlertPopupEnabledChanged,
+    );
+    window.addEventListener(
+      KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
+      onKdsAlertSoundEnabledChanged,
     );
     return () => {
       window.removeEventListener(
@@ -176,6 +212,14 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
         KITCHEN_DISPLAY_ENABLED_CHANGED_EVENT,
         onKitchenDisplayEnabledChanged,
       );
+      window.removeEventListener(
+        KDS_ALERT_POPUP_ENABLED_CHANGED_EVENT,
+        onKdsAlertPopupEnabledChanged,
+      );
+      window.removeEventListener(
+        KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
+        onKdsAlertSoundEnabledChanged,
+      );
     };
   }, []);
 
@@ -187,6 +231,16 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
   const setNewOrderAlertsMuted = useCallback((muted) => {
     persistNewOrderAlertsMuted(muted);
     setNewOrderAlertsMutedState(getNewOrderAlertsMuted());
+  }, []);
+
+  const setKdsAlertPopupEnabled = useCallback((enabled) => {
+    persistKdsAlertPopupEnabled(enabled);
+    setKdsAlertPopupEnabledState(getKdsAlertPopupEnabled());
+  }, []);
+
+  const setKdsAlertSoundEnabled = useCallback((enabled) => {
+    persistKdsAlertSoundEnabled(enabled);
+    setKdsAlertSoundEnabledState(getKdsAlertSoundEnabled());
   }, []);
 
   const setAutoPrintingEnabled = useCallback((enabled) => {
@@ -236,6 +290,11 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
         setNotificationSoundId,
         newOrderAlertsMuted,
         setNewOrderAlertsMuted,
+        // Kitchen Display alert channels (popup / sound)
+        kdsAlertPopupEnabled,
+        setKdsAlertPopupEnabled,
+        kdsAlertSoundEnabled,
+        setKdsAlertSoundEnabled,
         // Device-local auto-print (not store-wide)
         autoPrintingEnabled,
         setAutoPrintingEnabled,
