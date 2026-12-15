@@ -166,11 +166,16 @@ export default function MoreMenuButton({
     setShowModal(false);
   }
 
-  function handleOpenPos() {
-    // Leaving Kitchen Display for POS restores Master / Auto-print.
+  function handleExitKitchenDisplay() {
+    // Leaving Kitchen Display restores Master / Auto-print.
     setKitchenDisplayEnabled(false);
     setShowModal(false);
-    navigate(getPosHomePath(menuConfig));
+    if (posEnabled) {
+      navigate(getPosHomePath(menuConfig));
+      return;
+    }
+    // No POS — stay on Live Orders with the normal (non-KDS) screen.
+    setViewMode("new");
   }
 
   const moreFeatures = [
@@ -253,26 +258,15 @@ export default function MoreMenuButton({
       : []),
     ...(kitchenDisplayEnabled
       ? [
-          ...(posEnabled
-            ? [
-                {
-                  icon: MonitorSmartphone,
-                  title: "POS",
-                  description: "Open point of sale",
-                  action: handleOpenPos,
-                },
-              ]
-            : [
-                {
-                  id: "kitchen-display",
-                  icon: Monitor,
-                  title: "Kitchen display",
-                  description: "On — tap to turn off",
-                  action: () => setKitchenDisplayEnabled(false),
-                  keepModalOpen: true,
-                  isActive: true,
-                },
-              ]),
+          {
+            id: "exit-kitchen-display",
+            icon: posEnabled ? MonitorSmartphone : Monitor,
+            title: "Exit kitchen display",
+            description: posEnabled
+              ? "Return to point of sale"
+              : "Return to Live Orders",
+            action: handleExitKitchenDisplay,
+          },
         ]
       : [
           {
