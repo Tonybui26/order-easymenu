@@ -38,6 +38,9 @@ import {
   getKdsAlertSoundEnabled,
   setKdsAlertSoundEnabled as persistKdsAlertSoundEnabled,
   KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
+  getKdsAlertReminderEnabled,
+  setKdsAlertReminderEnabled as persistKdsAlertReminderEnabled,
+  KDS_ALERT_REMINDER_ENABLED_CHANGED_EVENT,
 } from "@/lib/utils/kdsOrderAlerts";
 
 const GlobalAppContext = createContext();
@@ -83,12 +86,15 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     useState(false);
   const [kdsAlertPopupEnabled, setKdsAlertPopupEnabledState] = useState(true);
   const [kdsAlertSoundEnabled, setKdsAlertSoundEnabledState] = useState(true);
+  const [kdsAlertReminderEnabled, setKdsAlertReminderEnabledState] =
+    useState(false);
 
   useEffect(() => {
     setNotificationSoundIdState(getNotificationSoundId());
     setNewOrderAlertsMutedState(getNewOrderAlertsMuted());
     setKdsAlertPopupEnabledState(getKdsAlertPopupEnabled());
     setKdsAlertSoundEnabledState(getKdsAlertSoundEnabled());
+    setKdsAlertReminderEnabledState(getKdsAlertReminderEnabled());
 
     // Kitchen Display is not the store master/print station. Keep those prefs
     // off while KDS is on; restore the pre-KDS snapshot when KDS is off.
@@ -163,6 +169,14 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
       }
     }
 
+    function onKdsAlertReminderEnabledChanged(event) {
+      if (typeof event?.detail?.enabled === "boolean") {
+        setKdsAlertReminderEnabledState(event.detail.enabled);
+      } else {
+        setKdsAlertReminderEnabledState(getKdsAlertReminderEnabled());
+      }
+    }
+
     window.addEventListener(
       "order-manager-notification-sound-changed",
       onSoundChanged,
@@ -190,6 +204,10 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     window.addEventListener(
       KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
       onKdsAlertSoundEnabledChanged,
+    );
+    window.addEventListener(
+      KDS_ALERT_REMINDER_ENABLED_CHANGED_EVENT,
+      onKdsAlertReminderEnabledChanged,
     );
     return () => {
       window.removeEventListener(
@@ -220,6 +238,10 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
         KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
         onKdsAlertSoundEnabledChanged,
       );
+      window.removeEventListener(
+        KDS_ALERT_REMINDER_ENABLED_CHANGED_EVENT,
+        onKdsAlertReminderEnabledChanged,
+      );
     };
   }, []);
 
@@ -241,6 +263,11 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
   const setKdsAlertSoundEnabled = useCallback((enabled) => {
     persistKdsAlertSoundEnabled(enabled);
     setKdsAlertSoundEnabledState(getKdsAlertSoundEnabled());
+  }, []);
+
+  const setKdsAlertReminderEnabled = useCallback((enabled) => {
+    persistKdsAlertReminderEnabled(enabled);
+    setKdsAlertReminderEnabledState(getKdsAlertReminderEnabled());
   }, []);
 
   const setAutoPrintingEnabled = useCallback((enabled) => {
@@ -295,6 +322,8 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
         setKdsAlertPopupEnabled,
         kdsAlertSoundEnabled,
         setKdsAlertSoundEnabled,
+        kdsAlertReminderEnabled,
+        setKdsAlertReminderEnabled,
         // Device-local auto-print (not store-wide)
         autoPrintingEnabled,
         setAutoPrintingEnabled,

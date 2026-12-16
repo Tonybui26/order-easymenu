@@ -70,6 +70,8 @@ export default function MoreMenuButton({
     setKdsAlertPopupEnabled,
     kdsAlertSoundEnabled,
     setKdsAlertSoundEnabled,
+    kdsAlertReminderEnabled,
+    setKdsAlertReminderEnabled,
     kitchenDisplayEnabled,
     setKitchenDisplayEnabled,
   } = useGlobalAppContext();
@@ -447,6 +449,19 @@ export default function MoreMenuButton({
                           checked={Boolean(kdsAlertSoundEnabled)}
                           onChange={(event) =>
                             setKdsAlertSoundEnabled(event.target.checked)
+                          }
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5">
+                        <span className="text-sm font-medium text-gray-800">
+                          Reminder
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="toggle toggle-primary toggle-sm"
+                          checked={Boolean(kdsAlertReminderEnabled)}
+                          onChange={(event) =>
+                            setKdsAlertReminderEnabled(event.target.checked)
                           }
                         />
                       </label>

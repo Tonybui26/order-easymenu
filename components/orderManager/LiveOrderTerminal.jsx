@@ -94,6 +94,7 @@ import {
 } from "@/lib/utils/newOrderAlerts";
 import {
   getKdsAlertPopupEnabled,
+  getKdsAlertReminderEnabled,
   getKdsAlertSoundEnabled,
   KDS_ALERT_POPUP_ENABLED_CHANGED_EVENT,
   KDS_ALERT_SOUND_ENABLED_CHANGED_EVENT,
@@ -342,7 +343,11 @@ export default function LiveOrderTerminal() {
           dismissedMap.delete(orderId);
           continue;
         }
+        // KDS reminder is opt-in (default off). Live Orders always re-alerts.
+        const kdsReminderOn =
+          !kitchenDisplayOn || getKdsAlertReminderEnabled();
         if (
+          kdsReminderOn &&
           !isMutedForRealert &&
           !showNotificationRef.current &&
           now - dismissedAt >= NEW_ORDER_REALERT_AFTER_MS
