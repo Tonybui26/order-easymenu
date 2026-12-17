@@ -706,11 +706,6 @@ export default function Mx51PaymentSettingsPage() {
             </div>
           </section>
         ) : null}
-
-        <p className="text-center text-xs text-neutral-500">
-          POS Credit Card uses this pairing when mx51 is enabled and paired.
-          Credentials are stored on the server only.
-        </p>
       </main>
     </div>
   );

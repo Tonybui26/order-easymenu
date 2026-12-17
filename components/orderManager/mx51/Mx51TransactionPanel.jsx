@@ -166,6 +166,12 @@ function stripSciStatusDecorators(text) {
     .trim();
 }
 
+/** SCI puts the host/response code in parentheses, e.g. "(000) APPROVED". */
+function extractSciResponseCode(text) {
+  const match = String(text || "").match(/\(([^)]+)\)/);
+  return String(match?.[1] || "").trim();
+}
+
 /** Simplify SCI outcome copy, e.g. "(TRANSACTION_CANCELLED) Transaction user cancelled". */
 function simplifySciMessage(text, transaction) {
   const cleaned = stripSciStatusDecorators(text)
@@ -360,7 +366,7 @@ export default function Mx51TransactionPanel({
           enterOverride(
             cancelStartedAtRef.current
               ? "Cancel timed out with no final result. Was the transaction successful on the terminal?"
-              : "No response from the payment service. Check the terminal or receipt — was the transaction successful?",
+              : "No update from the terminal. Check the terminal or receipt — was the transaction successful?",
           );
           return;
         }
@@ -383,16 +389,12 @@ export default function Mx51TransactionPanel({
         if (!result.success) {
           consecutiveFailures += 1;
           if (isMx51DeviceNotConnectedError(result)) {
-            if (
-              consecutiveFailures >= MX51_CONSECUTIVE_POLL_FAILURES_FOR_OVERRIDE
-            ) {
-              enterOverride(
-                `${MX51_NETWORK_HINT} If the customer was already charged, confirm below.`,
-              );
-              return;
-            }
-            setErrorMessage(MX51_NETWORK_HINT);
-            setPhase("error");
+            const { recovered } = await tryRecoverFinalised(transactionId);
+            if (abortRef.current || loopGenRef.current !== gen) return;
+            if (recovered) return;
+            enterOverride(
+              "The terminal is not connected. Check the terminal or receipt — was the transaction successful?",
+            );
             return;
           }
 
@@ -413,7 +415,8 @@ export default function Mx51TransactionPanel({
         }
 
         consecutiveFailures = 0;
-        lastSuccessAtRef.current = Date.now();
+        // A long-poll timeout proves the API is up, but it is not transaction
+        // progress. Leave the idle clock so a silent terminal still times out.
 
         if (result.timedOut || !result.transaction) {
           consecutiveTimeouts += 1;
@@ -700,6 +703,11 @@ export default function Mx51TransactionPanel({
                 : errorMessage || "—");
   const message = simplifySciMessage(rawMessage, transaction);
   const statusIconPhase = resolveStatusIconPhase(phase, transaction);
+  const responseCode =
+    isFinalOutcome &&
+    (transaction?.approved || transaction?.declined || transaction?.cancelled)
+      ? extractSciResponseCode(transaction?.message)
+      : "";
 
   const showWaitingChrome =
     (phase === "starting" || phase === "pending") &&
@@ -792,6 +800,11 @@ export default function Mx51TransactionPanel({
         <p className="mt-3 max-w-sm text-base font-medium leading-snug text-white/95 md:mt-4 md:text-lg">
           {message}
         </p>
+        {responseCode ? (
+          <p className="mt-2 text-sm font-semibold tracking-wide text-white/90 md:text-base">
+            Response code {responseCode}
+          </p>
+        ) : null}
 
         {showWaitingChrome ? (
           <div className="mt-5 flex items-center gap-2 text-sm text-white/75 md:mt-6 md:text-base">
