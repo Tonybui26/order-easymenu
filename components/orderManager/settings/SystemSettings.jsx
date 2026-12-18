@@ -200,7 +200,7 @@ export default function SystemSettings({
         </section>
       ) : null}
 
-      {posEnabled ? (
+      {posEnabled && process.env.NODE_ENV === "development" ? (
         <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-100 px-6 py-3">
             <h2 className="text-sm font-semibold text-neutral-900">
