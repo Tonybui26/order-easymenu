@@ -19,6 +19,7 @@ import PosChromeHeader from "@/components/orderManager/PosChromeHeader";
 import { usePosOpenCashDrawer } from "@/components/orderManager/usePosOpenCashDrawer";
 import { useMenuContext } from "@/components/context/MenuContext";
 import { useGlobalAppContext } from "@/components/context/GlobalAppContext";
+import { isMx51AllowedStore } from "@/lib/mx51/storeGate";
 import Mx51TransactionPanel from "@/components/orderManager/mx51/Mx51TransactionPanel";
 import {
   getMx51PairingInfo,
@@ -282,6 +283,23 @@ export default function Mx51PaymentSettingsPage() {
     } finally {
       setIsUnpairing(false);
     }
+  }
+
+  // TEMP: mx51 is limited to the test store — see lib/mx51/storeGate.js.
+  if (dataLoaded && !isMx51AllowedStore(storeProfile?.menuLink)) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-neutral-100 p-6 text-center">
+        <p className="text-base text-neutral-700">
+          mx51 SCI is not available for this store yet.
+        </p>
+        <Link
+          href="/settings"
+          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white"
+        >
+          Back to settings
+        </Link>
+      </div>
+    );
   }
 
   return (
