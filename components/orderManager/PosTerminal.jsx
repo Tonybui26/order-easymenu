@@ -108,6 +108,7 @@ import {
 import {
   isTyroPosCardReady,
   isLinklyPosCardReady,
+  isMx51PosCardReady,
   resolvePosPaymentsConfig,
 } from "@/lib/pos/posPaymentsConfig";
 import { useLinklyInflightRecovery } from "@/components/orderManager/useLinklyInflightRecovery";
@@ -617,8 +618,13 @@ export default function PosTerminal() {
     () => resolvePosPaymentsConfig(menuConfig).linkly,
     [menuConfig],
   );
+  const mx51Payments = useMemo(
+    () => resolvePosPaymentsConfig(menuConfig).mx51,
+    [menuConfig],
+  );
   const tyroCardEnabled = isTyroPosCardReady(menuConfig);
   const linklyCardEnabled = isLinklyPosCardReady(menuConfig);
+  const mx51CardEnabled = isMx51PosCardReady(menuConfig);
   const [linklyFailedOutcome, setLinklyFailedOutcome] = useState(null);
   const [isLinklyReprintPending, setIsLinklyReprintPending] = useState(false);
   useLinklyInflightRecovery(linklyCardEnabled, {
@@ -3786,6 +3792,8 @@ export default function PosTerminal() {
           tyroConfig={tyroPayments}
           linklyCardEnabled={linklyCardEnabled}
           linklyConfig={linklyPayments}
+          mx51CardEnabled={mx51CardEnabled}
+          mx51Config={mx51Payments}
           onOpenCashDrawer={handleOpenCashDrawer}
         />
 

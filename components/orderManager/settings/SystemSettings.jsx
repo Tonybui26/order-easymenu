@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { useMenuContext } from "@/components/context/MenuContext";
 import { resolvePosPaymentsConfig } from "@/lib/pos/posPaymentsConfig";
+import { isMx51AllowedStore } from "@/lib/mx51/storeGate";
 import { isStoreTesting } from "@/lib/store/isTesting";
 import { isStoreAutoOfflineBackup } from "@/lib/store/isAutoOfflineBackup";
 import { isStoreSecondTest } from "@/lib/store/isSecondTest";
@@ -21,7 +22,9 @@ export default function SystemSettings({
   draftStaffPinLockEnabled = false,
   onDraftStaffPinLockEnabledChange,
 }) {
-  const { menuConfig } = useMenuContext();
+  const { menuConfig, storeProfile } = useMenuContext();
+  // TEMP: mx51 is limited to the test store — see lib/mx51/storeGate.js.
+  const showMx51 = isMx51AllowedStore(storeProfile?.menuLink);
   const posEnabled = Boolean(menuConfig?.posEnabled);
   const storeIsTesting = isStoreTesting(menuConfig);
   const storeAutoOfflineBackup = isStoreAutoOfflineBackup(menuConfig);
@@ -31,6 +34,9 @@ export default function SystemSettings({
   );
   const linklyEnabled = Boolean(
     resolvePosPaymentsConfig(menuConfig).linkly.enabled,
+  );
+  const mx51Enabled = Boolean(
+    resolvePosPaymentsConfig(menuConfig).mx51.enabled,
   );
   const showLocalModeFoundation =
     process.env.NODE_ENV === "development" &&
@@ -171,10 +177,30 @@ export default function SystemSettings({
             </span>
             <ChevronRight className="h-5 w-5 shrink-0 text-neutral-400" />
           </Link>
+          {showMx51 ? (
+            <Link
+              href="/settings/payments/mx51"
+              className="flex items-center justify-between gap-4 border-t border-gray-100 px-6 py-4 transition-colors duration-200 hover:bg-brand_accent/[0.1]"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-semibold uppercase tracking-wide text-neutral-900">
+                    mx51 SCI
+                  </h3>
+                  <SettingsOnOffBadge checked={mx51Enabled} variant="payment" />
+                </span>
+                <span className="mt-1 block text-base text-neutral-600">
+                  Pair with an mx51 Simple Cloud Integration terminal using the
+                  pairing code shown on the device.
+                </span>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-neutral-400" />
+            </Link>
+          ) : null}
         </section>
       ) : null}
 
-      {posEnabled ? (
+      {posEnabled && process.env.NODE_ENV === "development" ? (
         <section className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-100 px-6 py-3">
             <h2 className="text-sm font-semibold text-neutral-900">
