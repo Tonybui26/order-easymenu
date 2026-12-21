@@ -18,10 +18,12 @@ import {
   Settings,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useActiveOperator } from "@/components/context/ActiveOperatorContext";
 import { useGlobalAppContext } from "@/components/context/GlobalAppContext";
 import { useMenuContext } from "@/components/context/MenuContext";
 import { cn } from "@/lib/helper";
 import { isRestaurantModeEnabled } from "@/lib/pos/posConfig";
+import { canViewReports } from "@/lib/staff/staffRoles";
 
 const NAV_ITEMS = [
   {
@@ -95,6 +97,7 @@ const NAV_ITEMS = [
     description: "Sales & product summary",
     href: "/report",
     Icon: BarChart3,
+    requiresStoreManager: true,
   },
   {
     id: "settings",
@@ -157,6 +160,7 @@ export default function PosHeaderNavMenu({ className }) {
   const { navigate } = usePosNavigate();
   const pathname = usePathname();
   const { menuConfig } = useMenuContext();
+  const { activeOperator } = useActiveOperator();
   const { kitchenDisplayEnabled, setKitchenDisplayEnabled } =
     useGlobalAppContext();
   const [isOpen, setIsOpen] = useState(false);
@@ -165,11 +169,13 @@ export default function PosHeaderNavMenu({ className }) {
   const posEnabled = Boolean(menuConfig?.posEnabled);
   const bookingEnabled = Boolean(menuConfig?.bookingEnabled);
   const restaurantMode = isRestaurantModeEnabled(menuConfig);
+  const canSeeReports = canViewReports(activeOperator);
   const navItems = NAV_ITEMS.filter((item) => {
     if (item.requiresPos && !posEnabled) return false;
     if (item.requiresBooking && !bookingEnabled) return false;
     if (item.requiresRestaurantMode && !restaurantMode) return false;
     if (item.hideInRestaurantMode && restaurantMode) return false;
+    if (item.requiresStoreManager && !canSeeReports) return false;
     return true;
   });
   const current = resolveActiveItem(
