@@ -361,13 +361,16 @@ export default function PosPaymentDrawer({
         amountTendered: charged,
         change: 0,
         processingFee,
+        ...(isSplitMode
+          ? { isSplitPayment: true, paidUnitIds: [...selectedUnitIds] }
+          : {}),
       };
       setPaymentSummary(summary);
       setStep("finalise");
       setCardApproved(true);
 
       const persist = await onPersistSale?.(summary);
-      if (persist?.success) {
+      if (persist?.success && !persist.partial) {
         setIsSalePersisted(true);
       }
     } catch (error) {
@@ -390,6 +393,9 @@ export default function PosPaymentDrawer({
       amountTendered: due,
       change: 0,
       processingFee: 0,
+      ...(isSplitMode
+        ? { isSplitPayment: true, paidUnitIds: [...selectedUnitIds] }
+        : {}),
       linkly: {
         txnRef: transaction.txnRef || null,
         rrn: transaction.rrn || null,
@@ -405,7 +411,7 @@ export default function PosPaymentDrawer({
     setPendingLinklyTxn(null);
 
     const persist = await onPersistSale?.(summary);
-    if (persist?.success) {
+    if (persist?.success && !persist.partial) {
       setIsSalePersisted(true);
     }
   }
@@ -547,6 +553,9 @@ export default function PosPaymentDrawer({
       amountTendered: charged,
       change: 0,
       processingFee,
+      ...(isSplitMode
+        ? { isSplitPayment: true, paidUnitIds: [...selectedUnitIds] }
+        : {}),
       mx51: {
         transactionId: transaction?.id || null,
         financialStatus: transaction?.resultFinancialStatus || null,
@@ -565,7 +574,7 @@ export default function PosPaymentDrawer({
     // TRANSACTION_COMPLETE) to Receipt printers — avoid a second print here.
 
     const persist = await onPersistSale?.(summary);
-    if (persist?.success) {
+    if (persist?.success && !persist.partial) {
       setIsSalePersisted(true);
     }
   }
@@ -643,22 +652,6 @@ export default function PosPaymentDrawer({
       ? { isSplitPayment: true, paidUnitIds: [...selectedUnitIds] }
       : {};
 
-    // UI-first split payments skip live EFTPOS and persist locally after Finalise.
-    if (isSplitMode) {
-      if (methodId === "cash") {
-        void onOpenCashDrawer?.();
-      }
-      setPaymentSummary({
-        method: methodId,
-        amountDue: due,
-        amountTendered: tendered,
-        change,
-        ...splitSummaryFields,
-      });
-      setStep("finalise");
-      return;
-    }
-
     if (methodId === "credit-card" && !trainingMode) {
       if (integratedCardPartner === "mx51") {
         runMx51CardPurchase(due);
@@ -696,6 +689,7 @@ export default function PosPaymentDrawer({
       amountDue: due,
       amountTendered: tendered,
       change,
+      ...splitSummaryFields,
     });
     setStep("finalise");
   }
@@ -703,6 +697,7 @@ export default function PosPaymentDrawer({
   async function handleCompleteSale() {
     if (paymentSummary?.isSplitPayment) {
       const result = await onSplitPaymentSimulated?.(paymentSummary);
+      if (result?.success === false) return;
       if (result?.keepSplitOpen) resetToSplitTender();
       return;
     }
@@ -716,6 +711,7 @@ export default function PosPaymentDrawer({
   async function handleTrainingDone() {
     if (paymentSummary?.isSplitPayment) {
       const result = await onSplitPaymentSimulated?.(paymentSummary);
+      if (result?.success === false) return;
       if (result?.keepSplitOpen) resetToSplitTender();
       return;
     }
@@ -939,8 +935,7 @@ export default function PosPaymentDrawer({
           showManualCardInstruction={
             paymentSummary.method === "credit-card" &&
             !cardApproved &&
-            !trainingMode &&
-            !paymentSummary.isSplitPayment
+            !trainingMode
           }
         />
       ) : (

@@ -7,12 +7,17 @@ import {
   formatRefundMethodLabel,
   formatRefundTypeLabel,
   formatOrderHistoryDiscountLabel,
+  formatOrderHistoryPaymentMethod,
   pickOrderGroupProcessingFee,
   sumOrderGroupSubtotal,
   computeOrderGroupCheckTotal,
   collectOrderGroupSurchargeLines,
 } from "@/lib/helper/orderHistoryDisplay";
 import { pickCheckDiscountFromOrders } from "@/lib/pos/posResumeOrder";
+import {
+  collectSplitPayments,
+  splitPaymentAmount,
+} from "@/lib/pos/posSplitPayment";
 
 function formatCurrency(amount) {
   return `$${Number(amount || 0).toFixed(2)}`;
@@ -151,6 +156,7 @@ export default function OrderHistoryCheckDetails({ row }) {
   const checkTotal = computeOrderGroupCheckTotal(tickets);
   const grossTotal = refundSummary?.grossTotal ?? checkTotal;
   const netTotal = refundSummary?.netTotal ?? checkTotal;
+  const splitPayments = collectSplitPayments(tickets);
 
   return (
     <div className="space-y-4">
@@ -203,6 +209,21 @@ export default function OrderHistoryCheckDetails({ row }) {
             <span>{hasRefund ? "Net total" : "Total"}</span>
             <span>{formatCurrency(netTotal)}</span>
           </div>
+          {splitPayments.length > 0 ? (
+            <div className="space-y-1 border-t pt-2 text-sm text-gray-600">
+              {splitPayments.map((payment, index) => (
+                <div
+                  key={payment._id || `${payment.method}-${index}`}
+                  className="flex justify-between"
+                >
+                  <span>
+                    {formatOrderHistoryPaymentMethod(payment.method)}
+                  </span>
+                  <span>{formatCurrency(splitPaymentAmount(payment))}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
 
