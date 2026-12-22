@@ -44,6 +44,8 @@ export default function PosOrderPanelFooter({
   onSend,
   onDiscount,
   className,
+  /** Split tender: show the totals block without Clear / Send / Discount. */
+  totalsOnly = false,
 }) {
   const safeSubtotal = Math.max(0, Number(subtotal) || 0);
   const safeSurcharge = Math.max(0, Number(surchargeTotal) || 0);
@@ -66,7 +68,12 @@ export default function PosOrderPanelFooter({
       )}
     >
       <div className="overflow-hidden rounded-xl border-[#efefef] bg-white drop-shadow-md">
-        <div className="grid grid-cols-[1.15fr_1fr] border-b border-neutral-100">
+        <div
+          className={cn(
+            "grid grid-cols-[1.15fr_1fr]",
+            !totalsOnly && "border-b border-neutral-100",
+          )}
+        >
           <div className="space-y-0.5 border-r border-[#f2f2f2] px-2.5 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500 xl:space-y-1 xl:px-3 xl:py-2.5 xl:text-base">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-neutral-400">Discount</span>
@@ -106,29 +113,31 @@ export default function PosOrderPanelFooter({
           </div>
         </div>
 
-        <div className="flex bg-[#f8f9fb]">
-          <FooterAction
-            icon={SquareX}
-            label=""
-            ariaLabel="Clear"
-            onClick={onClear}
-            disabled={viewOnly}
-            className="border-neutral-[#e1e1e1] border-r px-6"
-          />
-          <FooterAction
-            icon={showSend ? Printer : Folder}
-            label={showSend ? "Send" : "Hold"}
-            onClick={showSend ? onSend : onHold}
-            disabled={!showSend && !viewOnly && !onHold}
-            className="border-neutral-[#e1e1e1] flex-1 border-r"
-          />
-          <FooterAction
-            icon={Percent}
-            label="Discount"
-            onClick={onDiscount}
-            disabled={viewOnly}
-          />
-        </div>
+        {totalsOnly ? null : (
+          <div className="flex bg-[#f8f9fb]">
+            <FooterAction
+              icon={SquareX}
+              label=""
+              ariaLabel="Clear"
+              onClick={onClear}
+              disabled={viewOnly}
+              className="border-neutral-[#e1e1e1] border-r px-6"
+            />
+            <FooterAction
+              icon={showSend ? Printer : Folder}
+              label={showSend ? "Send" : "Hold"}
+              onClick={showSend ? onSend : onHold}
+              disabled={!showSend && !viewOnly && !onHold}
+              className="border-neutral-[#e1e1e1] flex-1 border-r"
+            />
+            <FooterAction
+              icon={Percent}
+              label="Discount"
+              onClick={onDiscount}
+              disabled={viewOnly}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

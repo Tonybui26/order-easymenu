@@ -68,6 +68,12 @@ import {
   isPayLaterAtCounterEnabled,
 } from "@/lib/helper/payLater";
 import { calculatePosSurcharge } from "@/lib/pos/posSurcharges";
+import {
+  applyPaidSplitUnitsToCartLines,
+  expandCartLinesToSplitUnits,
+  remainingCheckDiscount,
+  unpaidSplitUnits,
+} from "@/lib/pos/posSplitPayment";
 import { startedAtForTableNames } from "@/lib/pos/tableOpenDuration";
 import { printHeldCheckKitchenOnPrepare } from "@/lib/pos/posHeldOrderPrint";
 import {
@@ -541,6 +547,8 @@ export default function PosTerminal() {
   const [discountTarget, setDiscountTarget] = useState(null);
   const [checkDiscount, setCheckDiscount] = useState(null);
   const [isPaymentDrawerOpen, setIsPaymentDrawerOpen] = useState(false);
+  /** UI-first split pay: unit ids already settled locally on this check. */
+  const [splitPaidUnitIds, setSplitPaidUnitIds] = useState([]);
   const [tableNumber, setTableNumber] = useState("");
   const [orderType, setOrderType] = useState(null);
   const [customerName, setCustomerName] = useState("");
@@ -762,6 +770,7 @@ export default function PosTerminal() {
       setSelectedVariants({});
       setSelectedModifiers({});
       setCartLines(plan.lines);
+      setSplitPaidUnitIds([]);
       setCheckOrderIds(plan.checkOrderIds);
       setActiveOrderId(plan.activeOrderId);
       setPosCheckId(plan.posCheckId);
@@ -1978,6 +1987,7 @@ export default function PosTerminal() {
 
   function handleClearOrder() {
     setCartLines([]);
+    setSplitPaidUnitIds([]);
     setActiveOrderId(null);
     setCheckOrderIds([]);
     setPosCheckId(null);
@@ -2673,6 +2683,13 @@ export default function PosTerminal() {
   async function handlePrintReceipt(paymentSummary) {
     if (isPrintingReceipt || isTrainingMode) return { success: false };
 
+    if (paymentSummary?.isSplitPayment || splitPaidUnitIds.length > 0) {
+      showDismissibleToast(
+        "Split invoice printing will be available after split payments are saved.",
+      );
+      return { success: false };
+    }
+
     const printableLines = cartLines.filter(
       (line) => !isCancelledCartLine(line),
     );
@@ -3090,6 +3107,7 @@ export default function PosTerminal() {
   function resetAfterSale() {
     clearTableMergeAfterPayment();
     setCartLines([]);
+    setSplitPaidUnitIds([]);
     setActiveOrderId(null);
     setCheckOrderIds([]);
     setPosCheckId(null);
@@ -3126,8 +3144,39 @@ export default function PosTerminal() {
     }
   }
 
+  async function handleSplitPaymentSimulated(paymentSummary) {
+    const payableUnits = expandCartLinesToSplitUnits(
+      cartLines.filter((line) => isPayableCartLine(line)),
+    );
+    const unpaidUnits = unpaidSplitUnits(payableUnits, splitPaidUnitIds);
+    const paidNow =
+      paymentSummary?.paidUnitIds?.length > 0
+        ? paymentSummary.paidUnitIds
+        : unpaidUnits.map((unit) => unit.unitId);
+    const nextPaidUnitIds = [...new Set([...splitPaidUnitIds, ...paidNow])];
+    const remainingUnits = unpaidSplitUnits(payableUnits, nextPaidUnitIds);
+
+    setSplitPaidUnitIds(nextPaidUnitIds);
+    toast.success("Split payment recorded");
+
+    if (remainingUnits.length === 0) {
+      if (isTrainingMode) {
+        setIsPaymentDrawerOpen(false);
+        toast.success("Training payment complete");
+      } else {
+        resetAfterSale();
+      }
+      return { keepSplitOpen: false };
+    }
+
+    return { keepSplitOpen: true };
+  }
+
   async function handlePersistSale(paymentSummary) {
     if (isTrainingMode) return { success: false };
+    if (paymentSummary?.isSplitPayment || splitPaidUnitIds.length > 0) {
+      return handleSplitPaymentSimulated(paymentSummary);
+    }
 
     setIsCompletingSale(true);
     try {
@@ -3165,6 +3214,11 @@ export default function PosTerminal() {
 
   async function handleCompleteSale(paymentSummary) {
     if (isTrainingMode) return;
+
+    if (paymentSummary?.isSplitPayment || splitPaidUnitIds.length > 0) {
+      await handleSplitPaymentSimulated(paymentSummary);
+      return;
+    }
 
     if (isCompletingSale) return;
 
@@ -3288,7 +3342,7 @@ export default function PosTerminal() {
   function handleOpenPayment() {
     if (isViewOnly) return;
 
-    const hasPayableLines = cartLines.some(
+    const hasPayableLines = remainingCartLines.some(
       (line) => !isCancelledCartLine(line),
     );
 
@@ -3303,7 +3357,7 @@ export default function PosTerminal() {
     }
 
     if (isTrainingMode) {
-      if (!cartLines.some(isSentCartLine)) {
+      if (!remainingCartLines.some(isSentCartLine)) {
         showDismissibleToast("Send to kitchen before payment");
         return;
       }
@@ -3330,11 +3384,18 @@ export default function PosTerminal() {
     ? selectionMapsFromLine(activeCartLine, customizingItem)
     : { selectedVariants, selectedModifiers };
 
-  const cartSubtotal = sumCartLinePrices(
+  const remainingCartLines = applyPaidSplitUnitsToCartLines(
+    cartLines,
+    splitPaidUnitIds,
+  );
+  const originalPayableSubtotal = sumCartLinePrices(
     cartLines.filter((line) => isPayableCartLine(line)),
   );
+  const cartSubtotal = sumCartLinePrices(
+    remainingCartLines.filter((line) => isPayableCartLine(line)),
+  );
   const posPricedSubtotal = sumCartLinePrices(
-    cartLines.filter((line) => isPosPricedCartLine(line)),
+    remainingCartLines.filter((line) => isPosPricedCartLine(line)),
   );
   const posSurcharge = calculatePosSurcharge({
     posSurcharges,
@@ -3353,7 +3414,7 @@ export default function PosTerminal() {
     Number(checkDiscount.discountAmount) > 0
       ? Number(checkDiscount.discountAmount)
       : null;
-  const footerDiscount =
+  const originalFooterDiscount =
     discountAmount != null
       ? {
           amount: discountAmount,
@@ -3364,9 +3425,22 @@ export default function PosTerminal() {
               : null,
         }
       : null;
+  const footerDiscount = remainingCheckDiscount({
+    discount: originalFooterDiscount,
+    remainingSubtotal: cartSubtotal,
+    originalSubtotal: originalPayableSubtotal,
+  });
+  const remainingDiscountAmount =
+    footerDiscount?.amount != null ? Number(footerDiscount.amount) : 0;
   const cartTotalAfterDiscount = Math.max(
     0,
-    cartSubtotal + posSurchargeTotal - (discountAmount || 0),
+    cartSubtotal + posSurchargeTotal - remainingDiscountAmount,
+  );
+  const splitUnits = unpaidSplitUnits(
+    expandCartLinesToSplitUnits(
+      cartLines.filter((line) => isPayableCartLine(line)),
+    ),
+    splitPaidUnitIds,
   );
   const discountLine =
     discountTarget?.type === "line" && discountTarget.lineId
@@ -3410,18 +3484,23 @@ export default function PosTerminal() {
   // Table-map drawer keeps pay-first exclusivity (Pay only) — do not mirror here.
   const hasUnsentItems = hasUnsentLines || hasQrLinesReadyToKitchen;
   const hasSentLines = cartLines.some(isSentCartLine);
-  const hasPayableLines = cartLines.some(isPayableCartLine);
+  const hasPayableLines = remainingCartLines.some(isPayableCartLine);
 
   useEffect(() => {
     const snapshot = buildCustomerDisplayCartSnapshot({
-      cartLines,
+      remainingCartLines,
       isPayableLine: isPayableCartLine,
       subtotal: cartSubtotal,
-      discountAmount: discountAmount || 0,
+      discountAmount: remainingDiscountAmount || 0,
       total: cartTotalAfterDiscount,
     });
     updateCustomerDisplayCart(snapshot).catch(() => {});
-  }, [cartLines, cartSubtotal, discountAmount, cartTotalAfterDiscount]);
+  }, [
+    remainingCartLines,
+    cartSubtotal,
+    remainingDiscountAmount,
+    cartTotalAfterDiscount,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -3542,7 +3621,7 @@ export default function PosTerminal() {
                 <div className="flex h-full items-center justify-center px-6 text-center text-xs text-neutral-400 xl:text-sm">
                   Loading held order…
                 </div>
-              ) : cartLines.length === 0 ? (
+              ) : remainingCartLines.length === 0 ? (
                 <div className="flex h-full items-center justify-center px-6 text-center text-sm text-neutral-700">
                   {awaitingOrderType
                     ? "Choose dine in or take away to start"
@@ -3552,7 +3631,7 @@ export default function PosTerminal() {
                 <LayoutGroup id="pos-cart-lines">
                   <ul>
                     <AnimatePresence initial={false} mode="popLayout">
-                      {cartLines.map((line, index) => (
+                      {remainingCartLines.map((line, index) => (
                         <PosCartLine
                           key={posCartLineReactKey(line, index)}
                           line={line}
@@ -3784,6 +3863,15 @@ export default function PosTerminal() {
           onPersistSale={handlePersistSale}
           onFinishPaidSale={handleFinishPaidSale}
           onPrintReceipt={handlePrintReceipt}
+          splitEnabled
+          splitUnits={splitUnits}
+          splitCheckTotals={{
+            subtotal: cartSubtotal,
+            discount: footerDiscount,
+            surchargeTotal: posSurchargeTotal,
+            surchargeLabel: posSurchargeLabel,
+          }}
+          onSplitPaymentSimulated={handleSplitPaymentSimulated}
           isPrintingReceipt={isPrintingReceipt}
           isCompletingSale={isCompletingSale}
           trainingMode={isTrainingMode}

@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Banknote, CreditCard, Delete, HandCoins, Percent, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  ArrowLeft,
+  Banknote,
+  CreditCard,
+  Delete,
+  HandCoins,
+  Percent,
+  Split,
+  X,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import { cn } from "@/lib/helper";
 import {
@@ -29,6 +39,8 @@ import { printLinklyTxnReceipt } from "@/lib/printers/printLinklyTxnReceipt";
 import { useMenuContext } from "@/components/context/MenuContext";
 import SideDrawer from "./SideDrawer";
 import Mx51TransactionPanel from "./mx51/Mx51TransactionPanel";
+import PosSplitPaymentList from "./PosSplitPaymentList";
+import { computeSplitSelectionTotals } from "@/lib/pos/posSplitPayment";
 
 const CASH_DISABLED_MESSAGE =
   "Cash payments are unavailable because register counts have been finalised. Please use another payment method.";
@@ -56,6 +68,20 @@ const PAYMENT_METHODS = [
       "bg-[#e1baff] text-[#362864] hover:bg-[#d4a8f5] active:bg-[#c796eb]",
   },
 ];
+
+const SPLIT_PAYMENT_METHOD = {
+  id: "split",
+  label: "Split",
+  Icon: Split,
+  className:
+    "bg-[#f3d2b5] text-[#6b3418] hover:bg-[#ebc3a0] active:bg-[#e0b48d]",
+};
+
+const DRAWER_SLIDE_TRANSITION = {
+  type: "spring",
+  damping: 28,
+  stiffness: 280,
+};
 
 function formatMoney(amount) {
   return `$${Number(amount || 0).toFixed(2)}`;
@@ -116,6 +142,11 @@ export default function PosPaymentDrawer({
   breakdown = null,
   /** Opens the check discount drawer (table-map tender). */
   onOpenDiscount = null,
+  /** POS terminal only: show Split beside Cash / Credit Card. */
+  splitEnabled = false,
+  splitUnits = [],
+  splitCheckTotals = null,
+  onSplitPaymentSimulated,
 }) {
   const { session } = usePosRegisterSession();
   const { storeProfile } = useMenuContext();
@@ -157,8 +188,23 @@ export default function PosPaymentDrawer({
   /** Amount being charged via mx51 SCI panel (step === "mx51"). */
   const [pendingMx51Due, setPendingMx51Due] = useState(0);
   const [mx51PanelKey, setMx51PanelKey] = useState(0);
+  const [isSplitMode, setIsSplitMode] = useState(false);
+  const [selectedUnitIds, setSelectedUnitIds] = useState([]);
   const purchaseLockRef = useRef(false);
-  const amountDueLabel = Number(amountDue || 0)
+  const splitTotals = computeSplitSelectionTotals({
+    units: splitUnits,
+    selectedUnitIds,
+    remainingSubtotal: splitCheckTotals?.subtotal || 0,
+    remainingDiscountAmount: splitCheckTotals?.discount?.amount || 0,
+    remainingSurchargeTotal: splitCheckTotals?.surchargeTotal || 0,
+    taxPercentage,
+  });
+  const tenderAmountDue = isSplitMode
+    ? Number(splitTotals.total || 0)
+    : Number(amountDue || 0);
+  const canTakeSplitPayment =
+    !isSplitMode || selectedUnitIds.length > 0;
+  const amountDueLabel = Number(tenderAmountDue || 0)
     .toFixed(2)
     .replace(/\.00$/, "");
   const useTyroCard = Boolean(tyroCardEnabled) && !trainingMode;
@@ -174,7 +220,11 @@ export default function PosPaymentDrawer({
         : null;
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setIsSplitMode(false);
+      setSelectedUnitIds([]);
+      return;
+    }
     setDigits("");
     setStep("tender");
     setPaymentSummary(null);
@@ -186,8 +236,15 @@ export default function PosPaymentDrawer({
     setPendingLinklyTxn(null);
     setPendingLinklyDue(0);
     setPendingMx51Due(0);
+    setIsSplitMode(false);
+    setSelectedUnitIds([]);
     purchaseLockRef.current = false;
-  }, [isOpen, amountDue]);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setDigits("");
+  }, [isOpen, tenderAmountDue]);
 
   useEffect(() => {
     if (!isOpen || integratedCardPartner !== "tyro") return;
@@ -239,9 +296,33 @@ export default function PosPaymentDrawer({
   }
 
   function resolvedAmount() {
-    if (digits === "") return Number(amountDue) || 0;
+    if (digits === "") return Number(tenderAmountDue) || 0;
     const parsed = Number.parseFloat(digits);
     return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  function resetToSplitTender() {
+    setDigits("");
+    setStep("tender");
+    setPaymentSummary(null);
+    setIsPurchasing(false);
+    setIsSalePersisted(false);
+    setInvoiceSaleCompleted(false);
+    setCardApproved(false);
+    setPendingLinklyTxn(null);
+    setPendingLinklyDue(0);
+    setPendingMx51Due(0);
+    setSelectedUnitIds([]);
+    setIsSplitMode(true);
+    purchaseLockRef.current = false;
+  }
+
+  function handleToggleSplitUnit(unitId) {
+    setSelectedUnitIds((prev) =>
+      prev.includes(unitId)
+        ? prev.filter((id) => id !== unitId)
+        : [...prev, unitId],
+    );
   }
 
   async function runTyroCardPurchase(due) {
@@ -504,7 +585,7 @@ export default function PosPaymentDrawer({
   }
 
   function handleMx51Finalised(transaction) {
-    const due = pendingMx51Due || Number(amountDue) || 0;
+    const due = pendingMx51Due || Number(tenderAmountDue) || 0;
     if (transaction?.approved) {
       if (transaction?.override) {
         toast.success("Sale closed via merchant override");
@@ -540,14 +621,43 @@ export default function PosPaymentDrawer({
   function handleSelectPayment(methodId) {
     if (isPurchasing || isCompletingSale) return;
 
+    if (methodId === "split") {
+      if (!splitEnabled) return;
+      setIsSplitMode(true);
+      setSelectedUnitIds([]);
+      setDigits("");
+      return;
+    }
+
+    if (isSplitMode && selectedUnitIds.length === 0) return;
+
     if (methodId === "cash" && countsFinalised && !trainingMode) {
       setIsCashDisabledOpen(true);
       return;
     }
 
-    const due = Number(amountDue) || 0;
+    const due = Number(tenderAmountDue) || 0;
     const tendered = resolvedAmount();
     const change = Math.max(0, Math.round((tendered - due) * 100) / 100);
+    const splitSummaryFields = isSplitMode
+      ? { isSplitPayment: true, paidUnitIds: [...selectedUnitIds] }
+      : {};
+
+    // UI-first split payments skip live EFTPOS and persist locally after Finalise.
+    if (isSplitMode) {
+      if (methodId === "cash") {
+        void onOpenCashDrawer?.();
+      }
+      setPaymentSummary({
+        method: methodId,
+        amountDue: due,
+        amountTendered: tendered,
+        change,
+        ...splitSummaryFields,
+      });
+      setStep("finalise");
+      return;
+    }
 
     if (methodId === "credit-card" && !trainingMode) {
       if (integratedCardPartner === "mx51") {
@@ -590,12 +700,26 @@ export default function PosPaymentDrawer({
     setStep("finalise");
   }
 
-  function handleCompleteSale() {
+  async function handleCompleteSale() {
+    if (paymentSummary?.isSplitPayment) {
+      const result = await onSplitPaymentSimulated?.(paymentSummary);
+      if (result?.keepSplitOpen) resetToSplitTender();
+      return;
+    }
     if (isSalePersisted) {
       onFinishPaidSale?.();
       return;
     }
     onCompleteSale?.(paymentSummary);
+  }
+
+  async function handleTrainingDone() {
+    if (paymentSummary?.isSplitPayment) {
+      const result = await onSplitPaymentSimulated?.(paymentSummary);
+      if (result?.keepSplitOpen) resetToSplitTender();
+      return;
+    }
+    onTrainingDone?.();
   }
 
   function handleClose() {
@@ -605,6 +729,8 @@ export default function PosPaymentDrawer({
     setPaymentSummary(null);
     setPendingLinklyTxn(null);
     setPendingMx51Due(0);
+    setIsSplitMode(false);
+    setSelectedUnitIds([]);
     onClose?.();
   }
 
@@ -623,6 +749,23 @@ export default function PosPaymentDrawer({
       showHeader={false}
       side="right"
       widthClassName="w-[min(100%,20rem)] md:w-[min(100%,28rem)]"
+      leadingPanel={
+        isSplitMode && step === "tender" ? (
+          <SplitPaymentListPanel
+            splitUnits={splitUnits}
+            selectedUnitIds={selectedUnitIds}
+            onToggleUnit={handleToggleSplitUnit}
+            onBack={() => {
+              setIsSplitMode(false);
+              setSelectedUnitIds([]);
+              setDigits("");
+            }}
+            splitTotals={splitTotals}
+            splitCheckTotals={splitCheckTotals}
+            taxPercentage={taxPercentage}
+          />
+        ) : null
+      }
       closeDisabled={
         isPurchasing ||
         cardApproved ||
@@ -791,15 +934,44 @@ export default function PosPaymentDrawer({
             setInvoiceSaleCompleted(true);
           }}
           trainingMode={trainingMode}
-          onTrainingDone={onTrainingDone}
+          onTrainingDone={handleTrainingDone}
           hideReceiptActions={hideReceiptActions}
           showManualCardInstruction={
             paymentSummary.method === "credit-card" &&
             !cardApproved &&
-            !trainingMode
+            !trainingMode &&
+            !paymentSummary.isSplitPayment
           }
         />
       ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <AnimatePresence initial={false}>
+            {isSplitMode ? (
+              <motion.div
+                key="pos-split-list-mobile"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "46%", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={DRAWER_SLIDE_TRANSITION}
+                className="flex min-h-0 shrink-0 flex-col overflow-hidden border-b border-white/15 md:hidden"
+              >
+                <SplitPaymentListPanel
+                  splitUnits={splitUnits}
+                  selectedUnitIds={selectedUnitIds}
+                  onToggleUnit={handleToggleSplitUnit}
+                  onBack={() => {
+                    setIsSplitMode(false);
+                    setSelectedUnitIds([]);
+                    setDigits("");
+                  }}
+                  splitTotals={splitTotals}
+                  splitCheckTotals={splitCheckTotals}
+                  taxPercentage={taxPercentage}
+                />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 md:p-4">
           <p className="mb-2 text-center text-lg font-semibold text-white md:mb-3 md:text-xl">
             Amount Tendered
@@ -925,16 +1097,30 @@ export default function PosPaymentDrawer({
             })}
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 md:gap-2">
-            {PAYMENT_METHODS.map(({ id, label, Icon, className }) => {
+          <div
+            className={cn(
+              "grid gap-1.5 md:gap-2",
+              splitEnabled && !isSplitMode ? "grid-cols-3" : "grid-cols-2",
+            )}
+          >
+            {(splitEnabled && !isSplitMode
+              ? [...PAYMENT_METHODS, SPLIT_PAYMENT_METHOD]
+              : PAYMENT_METHODS
+            ).map(({ id, label, Icon, className }) => {
               const isCardWaiting = id === "credit-card" && isPurchasing;
               const isCashLocked =
                 id === "cash" && countsFinalised && !trainingMode;
+              const isSplitPayLocked =
+                isSplitMode &&
+                (id === "cash" || id === "credit-card") &&
+                !canTakeSplitPayment;
               return (
                 <button
                   key={id}
                   type="button"
-                  disabled={isPurchasing || isCompletingSale}
+                  disabled={
+                    isPurchasing || isCompletingSale || isSplitPayLocked
+                  }
                   onClick={() => handleSelectPayment(id)}
                   className={cn(
                     "flex min-h-[4rem] flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-bold uppercase tracking-wide shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[5.5rem] md:gap-1.5 md:px-3 md:py-3 md:text-sm",
@@ -948,6 +1134,7 @@ export default function PosPaymentDrawer({
               );
             })}
           </div>
+        </div>
         </div>
       )}
     </SideDrawer>
@@ -985,6 +1172,56 @@ export default function PosPaymentDrawer({
         </form>
       </dialog>
     </>
+  );
+}
+
+function SplitPaymentListPanel({
+  splitUnits,
+  selectedUnitIds,
+  onToggleUnit,
+  onBack,
+  splitTotals,
+  splitCheckTotals,
+  taxPercentage,
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-2 bg-[#984B28] px-3 py-2.5 md:px-4">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-white transition-colors hover:bg-white/10 active:bg-white/15"
+        >
+          <ArrowLeft size={18} strokeWidth={2} />
+          Back
+        </button>
+        <p className="flex-1 text-center text-base font-semibold text-white md:text-lg">
+          Split payment
+        </p>
+        <span className="w-[4.5rem]" aria-hidden />
+      </div>
+      <PosSplitPaymentList
+        units={splitUnits}
+        selectedUnitIds={selectedUnitIds}
+        onToggleUnit={onToggleUnit}
+        discount={
+          splitTotals.discountAmount > 0
+            ? {
+                amount: splitTotals.discountAmount,
+                type: splitCheckTotals?.discount?.type || "dollar",
+                percent:
+                  splitCheckTotals?.discount?.type === "percent"
+                    ? splitCheckTotals?.discount?.percent
+                    : null,
+              }
+            : null
+        }
+        surchargeTotal={splitTotals.surchargeTotal}
+        surchargeLabel={splitCheckTotals?.surchargeLabel || "Surcharge"}
+        taxPercentage={taxPercentage}
+        selectedSubtotal={splitTotals.selectedSubtotal}
+      />
+    </div>
   );
 }
 
