@@ -4025,7 +4025,10 @@ export default function PosTerminal() {
           onPersistSale={handlePersistSale}
           onFinishPaidSale={handleFinishPaidSale}
           onPrintReceipt={handlePrintReceipt}
-          splitEnabled
+          splitEnabled={
+            menuConfig?.splitPaymentEnabled === true ||
+            splitPaidUnitIds.length > 0
+          }
           splitUnits={splitUnits}
           splitCheckTotals={{
             subtotal: cartSubtotal,
