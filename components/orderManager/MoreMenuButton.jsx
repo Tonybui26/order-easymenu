@@ -78,6 +78,8 @@ export default function MoreMenuButton({
     setKitchenDisplayEnabled,
     kdsVisibleGroupIds,
     setKdsVisibleGroupIds,
+    kdsAutoCompleteHiddenGroups,
+    setKdsAutoCompleteHiddenGroups,
   } = useGlobalAppContext();
 
   const kdsGroupOptions = DEFAULT_ITEM_GROUPS.map((group) => {
@@ -453,8 +455,7 @@ export default function MoreMenuButton({
                           Show groups
                         </h4>
                         <p className="text-xs text-gray-500">
-                          This screen only. Hidden lines stay on the order for
-                          the counter.
+                          This screen only.
                         </p>
                       </div>
                     </div>
@@ -486,6 +487,24 @@ export default function MoreMenuButton({
                         );
                       })}
                     </div>
+                    <label className="mt-2 flex cursor-pointer items-center justify-between gap-3 rounded-md border border-gray-100 px-3 py-2.5">
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-gray-800">
+                          Auto-finish hidden items
+                        </span>
+                        <span className="block text-xs text-gray-500">
+                          When visible items are done
+                        </span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="toggle toggle-primary toggle-sm"
+                        checked={Boolean(kdsAutoCompleteHiddenGroups)}
+                        onChange={(event) =>
+                          setKdsAutoCompleteHiddenGroups(event.target.checked)
+                        }
+                      />
+                    </label>
                   </div>
                 );
               }
