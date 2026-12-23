@@ -34,9 +34,16 @@ import {
   getStatusAfterAllItemsDone,
   hasPendingKdsUpdate,
   hasVisibleKdsCompletedLine,
+  isKdsCompletedListOrder,
   isKdsPreparingListOrder,
+  isKdsReadyListOrder,
   overlayInFlightKds,
 } from "@/lib/helper/kdsItemProgress";
+import {
+  buildKdsView,
+  isItemVisibleOnKds,
+} from "@/lib/helper/kdsVisibleItems";
+import { getKdsVisibleGroupIds } from "@/lib/utils/kdsVisibleGroups";
 import { buildCancelOrderTarget } from "@/lib/helper/buildCancelOrderTarget";
 import {
   getUnpaidOrdersByTable,
@@ -200,6 +207,7 @@ export default function LiveOrderTerminal() {
     notificationSoundId,
     newOrderAlertsMuted,
     kitchenDisplayEnabled,
+    kdsVisibleGroupIds,
   } = useGlobalAppContext();
   // Polling configuration
   const POLLING_INTERVALS = {
@@ -236,6 +244,15 @@ export default function LiveOrderTerminal() {
     itemGroups,
     menuContent,
   } = useMenuContext();
+  const itemGroupsRef = useRef(itemGroups);
+  itemGroupsRef.current = itemGroups;
+  const kdsView = useMemo(
+    () =>
+      kitchenDisplayEnabled
+        ? buildKdsView(itemGroups, kdsVisibleGroupIds)
+        : null,
+    [kitchenDisplayEnabled, itemGroups, kdsVisibleGroupIds],
+  );
   const { data: session } = useSession();
   const { userData } = useGlobalAppContext();
 
@@ -320,6 +337,9 @@ export default function LiveOrderTerminal() {
       // KDS on: Preparing tickets (any source/payment); KDS off: unchanged.
       const now = Date.now();
       const kitchenDisplayOn = getKitchenDisplayEnabled();
+      const kdsViewOn = kitchenDisplayOn
+        ? buildKdsView(itemGroupsRef.current, getKdsVisibleGroupIds())
+        : null;
       const kdsPopupOn = kitchenDisplayOn ? getKdsAlertPopupEnabled() : true;
       const kdsSoundOn = kitchenDisplayOn ? getKdsAlertSoundEnabled() : true;
       const isMutedForRealert = kitchenDisplayOn
@@ -338,6 +358,7 @@ export default function LiveOrderTerminal() {
         if (
           !isLiveOrderNotificationCandidate(order, {
             kitchenDisplayEnabled: kitchenDisplayOn,
+            kdsView: kdsViewOn,
           })
         ) {
           dismissedMap.delete(orderId);
@@ -364,6 +385,7 @@ export default function LiveOrderTerminal() {
         (order) =>
           isLiveOrderNotificationCandidate(order, {
             kitchenDisplayEnabled: kitchenDisplayOn,
+            kdsView: kdsViewOn,
           }),
       );
 
@@ -1690,28 +1712,40 @@ export default function LiveOrderTerminal() {
   // Kitchen Display completed tab follows order status, including delivered
   // tickets that are still unpaid. Newest order first, including ready takeaway.
   const getKdsCompletedOrders = () => {
+    const stationDonePreparing = orders.filter((order) =>
+      isKdsCompletedListOrder(order, kdsView),
+    ).filter((order) => order.status === "preparing");
     const readyTakeaway = orders.filter(
       (order) =>
         order.status === "ready" &&
         isTakeawayOrder(order) &&
-        hasVisibleKdsCompletedLine(order),
+        hasVisibleKdsCompletedLine(order, kdsView),
     );
     const deliveredLive = orders.filter(
       (order) =>
-        order.status === "delivered" && hasVisibleKdsCompletedLine(order),
+        order.status === "delivered" &&
+        hasVisibleKdsCompletedLine(order, kdsView),
     );
     const seen = new Set(
-      [...readyTakeaway, ...deliveredLive].map((order) => String(order._id)),
+      [...stationDonePreparing, ...readyTakeaway, ...deliveredLive].map(
+        (order) => String(order._id),
+      ),
     );
     const finished = kdsFinishedOrders.filter(
       (order) =>
         !seen.has(String(order._id)) &&
-        (order.status === "cancelled" || hasVisibleKdsCompletedLine(order)),
+        (order.status === "cancelled"
+          ? hasVisibleKdsCompletedLine(order, kdsView) ||
+            !(order.items || []).length
+          : hasVisibleKdsCompletedLine(order, kdsView)),
     );
 
-    return [...readyTakeaway, ...deliveredLive, ...finished].sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
-    );
+    return [
+      ...stationDonePreparing,
+      ...readyTakeaway,
+      ...deliveredLive,
+      ...finished,
+    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   };
 
   // Filter orders based on view mode
@@ -1773,13 +1807,17 @@ export default function LiveOrderTerminal() {
       return sortOldestFirst(
         orders.filter((order) =>
           kitchenDisplayEnabled
-            ? isKdsPreparingListOrder(order)
+            ? isKdsPreparingListOrder(order, kdsView)
             : order.status === "preparing",
         ),
       );
     } else if (viewMode === "ready") {
       return sortOldestFirst(
-        orders.filter((order) => order.status === "ready"),
+        orders.filter((order) =>
+          kitchenDisplayEnabled
+            ? isKdsReadyListOrder(order, kdsView)
+            : order.status === "ready",
+        ),
       );
     } else if (viewMode === "kdsCompleted") {
       return getKdsCompletedOrders();
@@ -1824,10 +1862,14 @@ export default function LiveOrderTerminal() {
 
   const preparingCount = orders.filter((order) =>
     kitchenDisplayEnabled
-      ? isKdsPreparingListOrder(order)
+      ? isKdsPreparingListOrder(order, kdsView)
       : order.status === "preparing",
   ).length;
-  const readyCount = orders.filter((order) => order.status === "ready").length;
+  const readyCount = orders.filter((order) =>
+    kitchenDisplayEnabled
+      ? isKdsReadyListOrder(order, kdsView)
+      : order.status === "ready",
+  ).length;
   const completedCount = completedOrders.length;
   const completedRefundSummary = useMemo(
     () => summarizeCompletedOrderRefunds(completedOrders),
@@ -1855,6 +1897,7 @@ export default function LiveOrderTerminal() {
   const toggleItemCompletion = async (orderId, itemIndex) => {
     const order = ordersRef.current.find((entry) => entry._id === orderId);
     const item = order?.items?.[itemIndex];
+    if (kitchenDisplayEnabled && !isItemVisibleOnKds(item, kdsView)) return;
     const itemId = item?._id ? String(item._id) : "";
     const isRecalledLine =
       kitchenDisplayEnabled &&
@@ -1942,7 +1985,7 @@ export default function LiveOrderTerminal() {
 
       const savedOrder = savedList.find((entry) => entry._id === orderId);
       if (savedOrder && !hasPendingKdsUpdate(pendingKdsRef.current, orderId)) {
-        const bumpStatus = getStatusAfterAllItemsDone(savedOrder);
+        const bumpStatus = getStatusAfterAllItemsDone(savedOrder, kdsView);
         if (bumpStatus) {
           const bumped = await handleStatusUpdate(orderId, bumpStatus);
           if (!bumped) {
@@ -1992,7 +2035,14 @@ export default function LiveOrderTerminal() {
         : null) ||
       activeOrder ||
       finishedOrder;
-    if (!source || !["ready", "delivered"].includes(source.status)) return;
+    if (!source) return;
+    const isStationPreparingRecall = source.status === "preparing";
+    if (
+      !isStationPreparingRecall &&
+      !["ready", "delivered"].includes(source.status)
+    ) {
+      return;
+    }
     if (scope === "item" && !itemId) return;
 
     kdsRecallInFlightRef.current.add(orderKey);
@@ -2003,12 +2053,26 @@ export default function LiveOrderTerminal() {
     const hadFinished = kdsFinishedOrders.some(
       (entry) => String(entry._id) === orderKey,
     );
-    const recalled = buildRecalledOrder(source, { scope, itemId });
+    const recalled = isStationPreparingRecall
+      ? {
+          ...source,
+          items: (source.items || []).map((item) => {
+            if (!isItemVisibleOnKds(item, kdsView)) return item;
+            if (scope === "ticket" || String(item._id) === String(itemId)) {
+              return { ...item, kdsDone: false };
+            }
+            return item;
+          }),
+        }
+      : buildRecalledOrder(source, { scope, itemId });
     const seq = pendingKdsSeqRef.current + 1;
     pendingKdsSeqRef.current = seq;
 
     for (const item of recalled.items || []) {
       if (!item?._id) continue;
+      if (isStationPreparingRecall && !isItemVisibleOnKds(item, kdsView)) {
+        continue;
+      }
       if (scope === "ticket" || String(item._id) === String(itemId)) {
         pendingKdsRef.current.set(`${orderId}:${item._id}`, {
           done: false,
@@ -2051,7 +2115,22 @@ export default function LiveOrderTerminal() {
     };
 
     try {
-      const updatedOrder = await recallKdsOrder(orderId, { scope, itemId });
+      let updatedOrder = source;
+      if (isStationPreparingRecall) {
+        const linesToRecall = (source.items || []).filter((item) => {
+          if (!item?._id || !isItemVisibleOnKds(item, kdsView)) return false;
+          return scope === "ticket" || String(item._id) === String(itemId);
+        });
+        for (const line of linesToRecall) {
+          updatedOrder = await updateOrderItemKdsDone(
+            orderId,
+            String(line._id),
+            false,
+          );
+        }
+      } else {
+        updatedOrder = await recallKdsOrder(orderId, { scope, itemId });
+      }
       const newerStatus = pendingKdsStatusRef.current.get(orderKey);
       const mergedRecall = mergeRecalledOrder(previousOrder, updatedOrder, {
         scope,

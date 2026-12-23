@@ -19,6 +19,7 @@ import {
   Settings,
   Monitor,
   MonitorSmartphone,
+  UtensilsCrossed,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useGlobalAppContext } from "@/components/context/GlobalAppContext";
@@ -35,6 +36,7 @@ import {
   NOTIFICATION_SOUND_REPLAY_INTERVAL_MS,
   getNotificationSoundUrl,
 } from "@/lib/utils/notificationSound";
+import { DEFAULT_ITEM_GROUPS } from "@/lib/constants/itemGroups";
 
 export default function MoreMenuButton({
   setViewMode,
@@ -56,7 +58,7 @@ export default function MoreMenuButton({
   const router = useRouter();
   const { navigate } = usePosNavigate();
   const { activeOperator, storeLogout } = useActiveOperator();
-  const { menuConfig } = useMenuContext();
+  const { menuConfig, itemGroups } = useMenuContext();
   const pinLockEnabled = isStaffPinLockEnabled(menuConfig);
   const canStoreLogout =
     !pinLockEnabled || isStoreManagerRole(activeOperator?.role);
@@ -74,7 +76,31 @@ export default function MoreMenuButton({
     setKdsAlertReminderEnabled,
     kitchenDisplayEnabled,
     setKitchenDisplayEnabled,
+    kdsVisibleGroupIds,
+    setKdsVisibleGroupIds,
   } = useGlobalAppContext();
+
+  const kdsGroupOptions = DEFAULT_ITEM_GROUPS.map((group) => {
+    const fromMenu = Array.isArray(itemGroups)
+      ? itemGroups.find((entry) => entry?.id === group.id)
+      : null;
+    return {
+      id: group.id,
+      name: fromMenu?.name || group.name,
+    };
+  });
+  const selectedKdsGroupIds = Array.isArray(kdsVisibleGroupIds)
+    ? kdsVisibleGroupIds
+    : DEFAULT_ITEM_GROUPS.map((group) => group.id);
+
+  function toggleKdsVisibleGroup(groupId) {
+    const isSelected = selectedKdsGroupIds.includes(groupId);
+    if (isSelected && selectedKdsGroupIds.length === 1) return;
+    const next = isSelected
+      ? selectedKdsGroupIds.filter((id) => id !== groupId)
+      : [...selectedKdsGroupIds, groupId];
+    setKdsVisibleGroupIds(next);
+  }
 
   // Track audio instances + scheduled replay so the 2s test can be torn down cleanly
   const testAudioInstancesRef = useRef(new Set());
@@ -320,6 +346,9 @@ export default function MoreMenuButton({
     ...(kitchenDisplayEnabled
       ? [
           {
+            id: "kds-visible-groups",
+          },
+          {
             id: "kds-new-order-alerts",
           },
         ]
@@ -406,6 +435,58 @@ export default function MoreMenuButton({
                     key={`divider-${index}`}
                     className="my-2 border-t border-gray-200"
                   />
+                );
+              }
+
+              if (feature.id === "kds-visible-groups") {
+                return (
+                  <div
+                    key={feature.id}
+                    className="rounded-lg border border-gray-200 bg-white p-3"
+                  >
+                    <div className="mb-2 flex items-center gap-2">
+                      <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100">
+                        <UtensilsCrossed className="size-5 text-gray-600" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-medium text-gray-900">
+                          Show groups
+                        </h4>
+                        <p className="text-xs text-gray-500">
+                          This screen only. Hidden lines stay on the order for
+                          the counter.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="divide-y divide-gray-100 rounded-md border border-gray-100">
+                      {kdsGroupOptions.map((group) => {
+                        const checked = selectedKdsGroupIds.includes(group.id);
+                        const isLastSelected =
+                          checked && selectedKdsGroupIds.length === 1;
+                        return (
+                          <label
+                            key={group.id}
+                            className={`flex items-center justify-between gap-3 px-3 py-2.5 ${
+                              isLastSelected
+                                ? "cursor-not-allowed"
+                                : "cursor-pointer"
+                            }`}
+                          >
+                            <span className="text-sm font-medium text-gray-800">
+                              {group.name}
+                            </span>
+                            <input
+                              type="checkbox"
+                              className="toggle toggle-primary toggle-sm"
+                              checked={checked}
+                              disabled={isLastSelected}
+                              onChange={() => toggleKdsVisibleGroup(group.id)}
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               }
 

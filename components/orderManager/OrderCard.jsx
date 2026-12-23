@@ -36,6 +36,7 @@ import { isOrderPaidForFulfillment } from "@/lib/helper/orderPaymentStatus";
 import { isBuzzerTakeawayHeldOrder } from "@/lib/pos/posHeldOrder";
 import { useMenuContext } from "@/components/context/MenuContext";
 import { useGlobalAppContext } from "@/components/context/GlobalAppContext";
+import { buildKdsView, isItemVisibleOnKds } from "@/lib/helper/kdsVisibleItems";
 import OrderCardMoreInfo from "./OrderCardMoreInfo";
 import RefundModal from "./RefundModal";
 import SendRefundConfirmationModal from "./SendRefundConfirmationModal";
@@ -169,8 +170,11 @@ export default function OrderCard({
   isProcessing = false,
   onPrint,
 }) {
-  const { menuConfig } = useMenuContext();
-  const { kitchenDisplayEnabled } = useGlobalAppContext();
+  const { menuConfig, itemGroups } = useMenuContext();
+  const { kitchenDisplayEnabled, kdsVisibleGroupIds } = useGlobalAppContext();
+  const kdsView = kitchenDisplayEnabled
+    ? buildKdsView(itemGroups, kdsVisibleGroupIds)
+    : null;
   const posEnabled = Boolean(menuConfig?.posEnabled);
   const sourceBadge = posEnabled ? getOrderSourceBadge(order) : null;
 
@@ -309,6 +313,15 @@ export default function OrderCard({
   };
 
   const isItemCompleted = (itemIndex) => completedItems.includes(itemIndex);
+  const visibleItemEntries = (order.items || [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) =>
+      kitchenDisplayEnabled ? isItemVisibleOnKds(item, kdsView) : true,
+    );
+  const visibleCompletedCount = visibleItemEntries.filter(({ index }) =>
+    completedItems.includes(index),
+  ).length;
+  const visibleItemCount = visibleItemEntries.length;
 
   // Determine which action buttons to show based on current status and order type
   const isCounterOrder = isCounterPayment(order.paymentMethod);
@@ -447,7 +460,9 @@ export default function OrderCard({
     (order.status === "ready" || order.status === "delivered");
   const canRecallKdsTicket =
     isKdsCompleted &&
-    (order.status === "ready" || order.status === "delivered") &&
+    (order.status === "ready" ||
+      order.status === "delivered" ||
+      order.status === "preparing") &&
     typeof onRecallKdsItem === "function" &&
     typeof onRecallKdsTicket === "function";
   const displayReadyButton = showReadyButton && !hidePreparingBumpButtons;
@@ -709,14 +724,18 @@ export default function OrderCard({
                     ? "bg-green-200 text-green-950"
                     : order.status === "ready"
                       ? "bg-amber-100 text-amber-950"
-                      : "bg-red-100 text-red-950"
+                      : order.status === "preparing"
+                        ? "bg-emerald-100 text-emerald-950"
+                        : "bg-red-100 text-red-950"
                 }`}
               >
                 {order.status === "delivered"
                   ? "Completed"
                   : order.status === "ready"
                     ? "Ready"
-                    : "Cancelled"}
+                    : order.status === "preparing"
+                      ? "Kitchen done"
+                      : "Cancelled"}
               </div>
             ) : null}
             <div
@@ -1179,12 +1198,12 @@ export default function OrderCard({
                       <div
                         className="h-2 rounded-full bg-green-500 transition-all duration-300"
                         style={{
-                          width: `${order.items.length ? (completedItems.length / order.items.length) * 100 : 0}%`,
+                          width: `${visibleItemCount ? (visibleCompletedCount / visibleItemCount) * 100 : 0}%`,
                         }}
                       />
                     </div>
                     <span className="shrink-0 text-xs font-semibold tabular-nums text-gray-600">
-                      {completedItems.length}/{order.items.length}
+                      {visibleCompletedCount}/{visibleItemCount}
                     </span>
                   </div>
                 ) : (
@@ -1220,6 +1239,12 @@ export default function OrderCard({
                 {(order.items || [])
                   .map((item, index) => ({ item, index }))
                   .filter(({ item }) => {
+                    if (
+                      kitchenDisplayEnabled &&
+                      !isItemVisibleOnKds(item, kdsView)
+                    ) {
+                      return false;
+                    }
                     if (showOnlyRecalledLines) return item?.kdsDone === false;
                     if (canRecallKdsTicket) return item?.kdsDone !== false;
                     return true;
