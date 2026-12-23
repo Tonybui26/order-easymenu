@@ -49,6 +49,11 @@ export default function SideDrawer({
   showHeader = true,
   ariaLabel,
   contentKey,
+  /**
+   * Optional panel rendered to the left of the main drawer body.
+   * Used by POS split payment so the keypad can keep its original width.
+   */
+  leadingPanel = null,
 }) {
   const reactId = useId();
   const titleId = `${reactId}-title`;
@@ -59,6 +64,11 @@ export default function SideDrawer({
   const isLeft = side === "left";
   const drawerKey = contentKey || `${reactId}-drawer`;
   const canDismiss = showCloseButton && !closeDisabled;
+  const [isLeadingVisible, setIsLeadingVisible] = useState(Boolean(leadingPanel));
+  const isLeadingExpanded = Boolean(leadingPanel);
+  const resolvedWidthClassName = isLeadingExpanded
+    ? "w-[min(100%,20rem)] md:w-[min(100%,56rem)]"
+    : widthClassName;
 
   onEnteredRef.current = onEntered;
 
@@ -75,7 +85,12 @@ export default function SideDrawer({
     if (isOpen) return;
     backdropPointerDownRef.current = false;
     hasEnteredRef.current = false;
+    setIsLeadingVisible(false);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (leadingPanel) setIsLeadingVisible(true);
+  }, [leadingPanel]);
 
   if (!portalReady) return null;
 
@@ -140,9 +155,10 @@ export default function SideDrawer({
             aria-labelledby={showHeader && title ? titleId : undefined}
             aria-label={!showHeader || !title ? ariaLabel || title : undefined}
             className={cn(
-              "absolute inset-y-0 flex flex-col shadow-2xl",
+              "absolute inset-y-0 flex overflow-hidden shadow-2xl md:transition-[width] md:duration-300 md:ease-out",
+              isLeadingVisible ? "flex-row" : "flex-col",
               isLeft ? "left-0" : "right-0",
-              widthClassName,
+              resolvedWidthClassName,
               panelClassName,
               panelSafeArea,
             )}
@@ -151,7 +167,40 @@ export default function SideDrawer({
             transition={{ type: "spring", damping: 28, stiffness: 280 }}
             onAnimationComplete={handleOpenAnimationComplete}
           >
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <AnimatePresence
+              initial={false}
+              onExitComplete={() => setIsLeadingVisible(false)}
+            >
+              {leadingPanel ? (
+                <motion.div
+                  key={`${drawerKey}-leading`}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.22, ease: "easeOut" }}
+                  className="relative hidden min-h-0 min-w-0 overflow-hidden md:flex md:flex-1"
+                >
+                  <motion.div
+                    initial={{ x: "18%", opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    exit={{ x: "18%", opacity: 0 }}
+                    transition={{ type: "spring", damping: 28, stiffness: 280 }}
+                    className="flex h-full min-h-0 w-full flex-col"
+                  >
+                    {leadingPanel}
+                  </motion.div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+
+            <div
+              className={cn(
+                "relative z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+                isLeadingVisible &&
+                  "w-[min(100%,20rem)] shrink-0 md:w-[28rem] md:flex-none",
+                isLeadingVisible && panelClassName,
+              )}
+            >
               <motion.div
                 animate={{
                   opacity: bodyOverlay ? 0.35 : 1,
@@ -241,18 +290,18 @@ export default function SideDrawer({
                   </motion.div>
                 ) : null}
               </AnimatePresence>
-            </div>
 
-            {footer ? (
-              <div
-                className={cn(
-                  "relative z-20 border-t border-neutral-200 bg-white px-5 py-4",
-                  footerClassName,
-                )}
-              >
-                {footer}
-              </div>
-            ) : null}
+              {footer ? (
+                <div
+                  className={cn(
+                    "relative z-20 border-t border-neutral-200 bg-white px-5 py-4",
+                    footerClassName,
+                  )}
+                >
+                  {footer}
+                </div>
+              ) : null}
+            </div>
           </motion.aside>
         </motion.div>
       ) : null}
