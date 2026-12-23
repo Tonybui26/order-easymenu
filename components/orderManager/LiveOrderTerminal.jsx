@@ -34,9 +34,18 @@ import {
   getStatusAfterAllItemsDone,
   hasPendingKdsUpdate,
   hasVisibleKdsCompletedLine,
+  isKdsCompletedListOrder,
   isKdsPreparingListOrder,
+  isKdsReadyListOrder,
   overlayInFlightKds,
 } from "@/lib/helper/kdsItemProgress";
+import {
+  areVisibleKdsItemsDone,
+  buildKdsView,
+  getUnfinishedHiddenKdsItems,
+  isItemVisibleOnKds,
+} from "@/lib/helper/kdsVisibleItems";
+import { getKdsVisibleGroupIds } from "@/lib/utils/kdsVisibleGroups";
 import { buildCancelOrderTarget } from "@/lib/helper/buildCancelOrderTarget";
 import {
   getUnpaidOrdersByTable,
@@ -200,6 +209,8 @@ export default function LiveOrderTerminal() {
     notificationSoundId,
     newOrderAlertsMuted,
     kitchenDisplayEnabled,
+    kdsVisibleGroupIds,
+    kdsAutoCompleteHiddenGroups,
   } = useGlobalAppContext();
   // Polling configuration
   const POLLING_INTERVALS = {
@@ -236,6 +247,22 @@ export default function LiveOrderTerminal() {
     itemGroups,
     menuContent,
   } = useMenuContext();
+  const itemGroupsRef = useRef(itemGroups);
+  itemGroupsRef.current = itemGroups;
+  const kdsView = useMemo(
+    () =>
+      kitchenDisplayEnabled
+        ? buildKdsView(itemGroups, kdsVisibleGroupIds, {
+            autoCompleteHiddenGroups: kdsAutoCompleteHiddenGroups,
+          })
+        : null,
+    [
+      kitchenDisplayEnabled,
+      itemGroups,
+      kdsVisibleGroupIds,
+      kdsAutoCompleteHiddenGroups,
+    ],
+  );
   const { data: session } = useSession();
   const { userData } = useGlobalAppContext();
 
@@ -320,6 +347,9 @@ export default function LiveOrderTerminal() {
       // KDS on: Preparing tickets (any source/payment); KDS off: unchanged.
       const now = Date.now();
       const kitchenDisplayOn = getKitchenDisplayEnabled();
+      const kdsViewOn = kitchenDisplayOn
+        ? buildKdsView(itemGroupsRef.current, getKdsVisibleGroupIds())
+        : null;
       const kdsPopupOn = kitchenDisplayOn ? getKdsAlertPopupEnabled() : true;
       const kdsSoundOn = kitchenDisplayOn ? getKdsAlertSoundEnabled() : true;
       const isMutedForRealert = kitchenDisplayOn
@@ -338,6 +368,7 @@ export default function LiveOrderTerminal() {
         if (
           !isLiveOrderNotificationCandidate(order, {
             kitchenDisplayEnabled: kitchenDisplayOn,
+            kdsView: kdsViewOn,
           })
         ) {
           dismissedMap.delete(orderId);
@@ -364,6 +395,7 @@ export default function LiveOrderTerminal() {
         (order) =>
           isLiveOrderNotificationCandidate(order, {
             kitchenDisplayEnabled: kitchenDisplayOn,
+            kdsView: kdsViewOn,
           }),
       );
 
@@ -1690,28 +1722,40 @@ export default function LiveOrderTerminal() {
   // Kitchen Display completed tab follows order status, including delivered
   // tickets that are still unpaid. Newest order first, including ready takeaway.
   const getKdsCompletedOrders = () => {
+    const stationDonePreparing = orders.filter((order) =>
+      isKdsCompletedListOrder(order, kdsView),
+    ).filter((order) => order.status === "preparing");
     const readyTakeaway = orders.filter(
       (order) =>
         order.status === "ready" &&
         isTakeawayOrder(order) &&
-        hasVisibleKdsCompletedLine(order),
+        hasVisibleKdsCompletedLine(order, kdsView),
     );
     const deliveredLive = orders.filter(
       (order) =>
-        order.status === "delivered" && hasVisibleKdsCompletedLine(order),
+        order.status === "delivered" &&
+        hasVisibleKdsCompletedLine(order, kdsView),
     );
     const seen = new Set(
-      [...readyTakeaway, ...deliveredLive].map((order) => String(order._id)),
+      [...stationDonePreparing, ...readyTakeaway, ...deliveredLive].map(
+        (order) => String(order._id),
+      ),
     );
     const finished = kdsFinishedOrders.filter(
       (order) =>
         !seen.has(String(order._id)) &&
-        (order.status === "cancelled" || hasVisibleKdsCompletedLine(order)),
+        (order.status === "cancelled"
+          ? hasVisibleKdsCompletedLine(order, kdsView) ||
+            !(order.items || []).length
+          : hasVisibleKdsCompletedLine(order, kdsView)),
     );
 
-    return [...readyTakeaway, ...deliveredLive, ...finished].sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
-    );
+    return [
+      ...stationDonePreparing,
+      ...readyTakeaway,
+      ...deliveredLive,
+      ...finished,
+    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   };
 
   // Filter orders based on view mode
@@ -1773,13 +1817,17 @@ export default function LiveOrderTerminal() {
       return sortOldestFirst(
         orders.filter((order) =>
           kitchenDisplayEnabled
-            ? isKdsPreparingListOrder(order)
+            ? isKdsPreparingListOrder(order, kdsView)
             : order.status === "preparing",
         ),
       );
     } else if (viewMode === "ready") {
       return sortOldestFirst(
-        orders.filter((order) => order.status === "ready"),
+        orders.filter((order) =>
+          kitchenDisplayEnabled
+            ? isKdsReadyListOrder(order, kdsView)
+            : order.status === "ready",
+        ),
       );
     } else if (viewMode === "kdsCompleted") {
       return getKdsCompletedOrders();
@@ -1824,10 +1872,14 @@ export default function LiveOrderTerminal() {
 
   const preparingCount = orders.filter((order) =>
     kitchenDisplayEnabled
-      ? isKdsPreparingListOrder(order)
+      ? isKdsPreparingListOrder(order, kdsView)
       : order.status === "preparing",
   ).length;
-  const readyCount = orders.filter((order) => order.status === "ready").length;
+  const readyCount = orders.filter((order) =>
+    kitchenDisplayEnabled
+      ? isKdsReadyListOrder(order, kdsView)
+      : order.status === "ready",
+  ).length;
   const completedCount = completedOrders.length;
   const completedRefundSummary = useMemo(
     () => summarizeCompletedOrderRefunds(completedOrders),
@@ -1855,6 +1907,7 @@ export default function LiveOrderTerminal() {
   const toggleItemCompletion = async (orderId, itemIndex) => {
     const order = ordersRef.current.find((entry) => entry._id === orderId);
     const item = order?.items?.[itemIndex];
+    if (kitchenDisplayEnabled && !isItemVisibleOnKds(item, kdsView)) return;
     const itemId = item?._id ? String(item._id) : "";
     const isRecalledLine =
       kitchenDisplayEnabled &&
@@ -1903,16 +1956,19 @@ export default function LiveOrderTerminal() {
     pendingKdsSeqRef.current = seq;
     pendingKdsRef.current.set(key, { done: nextDone, seq });
 
-    const withItemDone = (list, done) =>
+    const withLineDone = (list, lineId, done) =>
       list.map((entry) => {
         if (String(entry._id) !== String(orderId)) return entry;
         return {
           ...entry,
           items: entry.items.map((line) =>
-            String(line._id) === itemId ? { ...line, kdsDone: done } : line,
+            String(line._id) === String(lineId)
+              ? { ...line, kdsDone: done }
+              : line,
           ),
         };
       });
+    const withItemDone = (list, done) => withLineDone(list, itemId, done);
 
     const optimistic = withItemDone(ordersRef.current, nextDone);
     ordersRef.current = optimistic;
@@ -1940,9 +1996,70 @@ export default function LiveOrderTerminal() {
       setOrders(savedList);
       setKdsFinishedOrders((current) => withItemDone(current, savedDone));
 
-      const savedOrder = savedList.find((entry) => entry._id === orderId);
+      let savedOrder = savedList.find((entry) => entry._id === orderId);
+      if (
+        savedOrder &&
+        nextDone &&
+        kdsView?.autoCompleteHiddenGroups &&
+        areVisibleKdsItemsDone(savedOrder, kdsView) &&
+        !hasPendingKdsUpdate(pendingKdsRef.current, orderId)
+      ) {
+        const hiddenLines = getUnfinishedHiddenKdsItems(savedOrder, kdsView);
+        try {
+          for (const hidden of hiddenLines) {
+            const hiddenId = String(hidden._id);
+            const hiddenKey = `${orderId}:${hiddenId}`;
+            const hiddenSeq = pendingKdsSeqRef.current + 1;
+            pendingKdsSeqRef.current = hiddenSeq;
+            pendingKdsRef.current.set(hiddenKey, {
+              done: true,
+              seq: hiddenSeq,
+            });
+            const marked = withLineDone(ordersRef.current, hiddenId, true);
+            ordersRef.current = marked;
+            setOrders(marked);
+            setKdsFinishedOrders((current) =>
+              withLineDone(current, hiddenId, true),
+            );
+            await updateOrderItemKdsDone(orderId, hiddenId, true);
+            const pendingHidden = pendingKdsRef.current.get(hiddenKey);
+            if (pendingHidden?.seq === hiddenSeq) {
+              pendingKdsRef.current.delete(hiddenKey);
+            }
+          }
+        } catch (hiddenError) {
+          console.error("Failed to mark hidden kitchen items:", hiddenError);
+          let reverted = ordersRef.current;
+          for (const hidden of hiddenLines) {
+            const hiddenId = String(hidden._id);
+            pendingKdsRef.current.delete(`${orderId}:${hiddenId}`);
+            reverted = withLineDone(
+              reverted,
+              hiddenId,
+              hidden.kdsDone === true,
+            );
+          }
+          ordersRef.current = reverted;
+          setOrders(reverted);
+          setKdsFinishedOrders((current) => {
+            let next = current;
+            for (const hidden of hiddenLines) {
+              next = withLineDone(
+                next,
+                String(hidden._id),
+                hidden.kdsDone === true,
+              );
+            }
+            return next;
+          });
+          toast.error(
+            "Couldn't mark hidden items done. Untick a line, then tick it again.",
+          );
+        }
+        savedOrder = ordersRef.current.find((entry) => entry._id === orderId);
+      }
       if (savedOrder && !hasPendingKdsUpdate(pendingKdsRef.current, orderId)) {
-        const bumpStatus = getStatusAfterAllItemsDone(savedOrder);
+        const bumpStatus = getStatusAfterAllItemsDone(savedOrder, kdsView);
         if (bumpStatus) {
           const bumped = await handleStatusUpdate(orderId, bumpStatus);
           if (!bumped) {
@@ -1992,7 +2109,16 @@ export default function LiveOrderTerminal() {
         : null) ||
       activeOrder ||
       finishedOrder;
-    if (!source || !["ready", "delivered"].includes(source.status)) return;
+    if (!source) return;
+    const isStationPreparingRecall = source.status === "preparing";
+    const recallHiddenStationLines =
+      isStationPreparingRecall && Boolean(kdsView?.autoCompleteHiddenGroups);
+    if (
+      !isStationPreparingRecall &&
+      !["ready", "delivered"].includes(source.status)
+    ) {
+      return;
+    }
     if (scope === "item" && !itemId) return;
 
     kdsRecallInFlightRef.current.add(orderKey);
@@ -2003,13 +2129,40 @@ export default function LiveOrderTerminal() {
     const hadFinished = kdsFinishedOrders.some(
       (entry) => String(entry._id) === orderKey,
     );
-    const recalled = buildRecalledOrder(source, { scope, itemId });
+    const recalled = isStationPreparingRecall
+      ? {
+          ...source,
+          items: (source.items || []).map((item) => {
+            const hidden = !isItemVisibleOnKds(item, kdsView);
+            if (hidden && !recallHiddenStationLines) return item;
+            if (
+              scope === "ticket" ||
+              String(item._id) === String(itemId) ||
+              (hidden && recallHiddenStationLines)
+            ) {
+              return { ...item, kdsDone: false };
+            }
+            return item;
+          }),
+        }
+      : buildRecalledOrder(source, { scope, itemId });
     const seq = pendingKdsSeqRef.current + 1;
     pendingKdsSeqRef.current = seq;
 
     for (const item of recalled.items || []) {
       if (!item?._id) continue;
-      if (scope === "ticket" || String(item._id) === String(itemId)) {
+      if (
+        isStationPreparingRecall &&
+        !isItemVisibleOnKds(item, kdsView) &&
+        !recallHiddenStationLines
+      ) {
+        continue;
+      }
+      if (
+        scope === "ticket" ||
+        String(item._id) === String(itemId) ||
+        (recallHiddenStationLines && !isItemVisibleOnKds(item, kdsView))
+      ) {
         pendingKdsRef.current.set(`${orderId}:${item._id}`, {
           done: false,
           seq,
@@ -2051,7 +2204,28 @@ export default function LiveOrderTerminal() {
     };
 
     try {
-      const updatedOrder = await recallKdsOrder(orderId, { scope, itemId });
+      let updatedOrder = source;
+      if (isStationPreparingRecall) {
+        const linesToRecall = (source.items || []).filter((item) => {
+          if (!item?._id) return false;
+          const hidden = !isItemVisibleOnKds(item, kdsView);
+          if (hidden && !recallHiddenStationLines) return false;
+          return (
+            scope === "ticket" ||
+            String(item._id) === String(itemId) ||
+            (hidden && recallHiddenStationLines)
+          );
+        });
+        for (const line of linesToRecall) {
+          updatedOrder = await updateOrderItemKdsDone(
+            orderId,
+            String(line._id),
+            false,
+          );
+        }
+      } else {
+        updatedOrder = await recallKdsOrder(orderId, { scope, itemId });
+      }
       const newerStatus = pendingKdsStatusRef.current.get(orderKey);
       const mergedRecall = mergeRecalledOrder(previousOrder, updatedOrder, {
         scope,
@@ -2068,6 +2242,12 @@ export default function LiveOrderTerminal() {
         items: (mergedRecall.items || []).map((item) => {
           const entry = pendingKdsRef.current.get(`${orderId}:${item._id}`);
           if (entry && entry.seq > seq) return { ...item, kdsDone: entry.done };
+          if (
+            recallHiddenStationLines &&
+            !isItemVisibleOnKds(item, kdsView)
+          ) {
+            return { ...item, kdsDone: false };
+          }
           return item;
         }),
       };
