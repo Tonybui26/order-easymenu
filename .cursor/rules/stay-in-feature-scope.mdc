@@ -1,0 +1,35 @@
+---
+description: Do not change unrelated code while building a feature; ask when unsure
+alwaysApply: true
+---
+
+# Stay inside the current feature
+
+Change only what the current request needs. Do not restack, rename, or tidy nearby code just because the file is already open.
+
+## Shared components
+
+A shared file such as `SideDrawer` is used by screens outside the current feature. Add the new optional behavior. Leave existing slots, layout, and callers as they are unless the feature cannot work without that change.
+
+```jsx
+// ❌ BAD — split payment needed a left panel, and the footer was also moved
+<div className="relative ...">
+  {body}
+  {moreActionsSheet}
+  {footer}
+</div>
+
+// ✅ GOOD — add the left panel; keep the footer where other drawers already expect it
+{leadingPanel}
+<div className="relative ...">
+  {body}
+  {moreActionsSheet}
+</div>
+{footer}
+```
+
+After editing a shared component, check the other callers that use the old contract.
+
+## Ask when unsure
+
+If it is unclear whether a change is required for the current feature, stop and ask. Do not guess and edit unrelated behavior.
