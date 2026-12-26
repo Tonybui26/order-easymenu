@@ -139,6 +139,7 @@ export default function PosSelfOrderingHeldDrawer({
   onCancel,
   isProcessing = false,
   previewLines = [],
+  surchargeLines = [],
   isPreviewLoading = false,
   previewError = null,
 }) {
@@ -151,6 +152,7 @@ export default function PosSelfOrderingHeldDrawer({
     openSnapshotRef.current = {
       heldOrder,
       previewLines,
+      surchargeLines,
       isPreviewLoading,
       previewError,
     };
@@ -165,6 +167,7 @@ export default function PosSelfOrderingHeldDrawer({
 
   const displayHeldOrder = snap.heldOrder;
   const displayPreviewLines = snap.previewLines || [];
+  const displaySurchargeLines = snap.surchargeLines || [];
   const displayPreviewLoading = Boolean(snap.isPreviewLoading);
   const displayPreviewError = snap.previewError;
 
@@ -359,6 +362,21 @@ export default function PosSelfOrderingHeldDrawer({
             ))}
           </ul>
         )}
+        {displaySurchargeLines.length > 0 &&
+        !displayPreviewLoading &&
+        !displayPreviewError ? (
+          <ul className="divide-y divide-neutral-100 border-t border-neutral-100">
+            {displaySurchargeLines.map((line) => (
+              <li
+                key={line.label}
+                className="flex items-center justify-between px-3 py-2 text-sm text-neutral-600"
+              >
+                <span>{line.label}</span>
+                <span className="tabular-nums">{formatMoney(line.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {displayHeldOrder?.total != null &&
         !displayPreviewLoading &&
         !displayPreviewError ? (

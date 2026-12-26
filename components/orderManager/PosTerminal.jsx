@@ -67,7 +67,11 @@ import {
   isCounterPayment,
   isPayLaterAtCounterEnabled,
 } from "@/lib/helper/payLater";
-import { calculatePosSurcharge } from "@/lib/pos/posSurcharges";
+import {
+  calculatePosSurcharge,
+  qrSurchargeLinesFromByOrderId,
+  sumQrSurchargeByOrderId,
+} from "@/lib/pos/posSurcharges";
 import {
   applyPaidSplitUnitsToCartLines,
   cartLinesForSplitUnits,
@@ -550,6 +554,7 @@ export default function PosTerminal() {
   /** @type {[null | { type: "check" } | { type: "line", lineId: string }, Function]} */
   const [discountTarget, setDiscountTarget] = useState(null);
   const [checkDiscount, setCheckDiscount] = useState(null);
+  const [qrSurchargeByOrderId, setQrSurchargeByOrderId] = useState({});
   const [isPaymentDrawerOpen, setIsPaymentDrawerOpen] = useState(false);
   /** UI-first split pay: unit ids already settled locally on this check. */
   const [splitPaidUnitIds, setSplitPaidUnitIds] = useState([]);
@@ -789,6 +794,7 @@ export default function PosTerminal() {
       setIsCheckPaid(false);
       setIsResumedCheck(true);
       setCheckDiscount(plan.checkDiscount);
+      setQrSurchargeByOrderId(plan.qrSurcharge?.byOrderId || {});
       setIsOrderTypeMissing(false);
       setIsTablePrefilled(plan.isTablePrefilled);
       painted = true;
@@ -1520,6 +1526,12 @@ export default function PosTerminal() {
     setActiveOrderId((current) =>
       String(current || "").trim() === id ? null : current,
     );
+    setQrSurchargeByOrderId((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   }
 
   async function persistCounterQrLineEdit(line, payload) {
@@ -1549,6 +1561,18 @@ export default function PosTerminal() {
     }
 
     return editCounterQrOrderItem(body);
+  }
+
+  function syncQrSurchargeFromOrder(order) {
+    const id = String(order?._id || "").trim();
+    if (!id) return;
+    setQrSurchargeByOrderId((prev) => ({
+      ...prev,
+      [id]: {
+        surchargeTotal: Math.round(Number(order.surchargeTotal || 0) * 100) / 100,
+        surcharges: Array.isArray(order.surcharges) ? order.surcharges : [],
+      },
+    }));
   }
 
   function reindexQrCartLinesForOrder(orderId, removedLineId) {
@@ -1601,6 +1625,7 @@ export default function PosTerminal() {
           toast.success("Order cancelled — all items removed");
           return;
         }
+        syncQrSurchargeFromOrder(result.order);
         reindexQrCartLinesForOrder(line.sourceOrderId, lineId);
         toast.success("Item removed");
       } catch (error) {
@@ -1957,6 +1982,7 @@ export default function PosTerminal() {
           showDismissibleToast(result?.error || "Failed to update quantity");
           return;
         }
+        syncQrSurchargeFromOrder(result.order);
         setCartLines((prev) =>
           prev.map((entry) =>
             entry.lineId === lineId ? { ...entry, quantity: qrQty } : entry,
@@ -2013,6 +2039,7 @@ export default function PosTerminal() {
     setIsTicketBuzzerDrawerOpen(false);
     setPendingTakeaway(null);
     setCheckDiscount(null);
+    setQrSurchargeByOrderId({});
     setDiscountTarget(null);
     setIsDiscountDrawerOpen(false);
     resumeLoadedRef.current = null;
@@ -2765,7 +2792,7 @@ export default function PosTerminal() {
             selectedUnitIds: paymentSummary?.paidUnitIds || [],
             remainingSubtotal: cartSubtotal,
             remainingDiscountAmount,
-            remainingSurchargeTotal: posSurchargeTotal,
+            remainingSurchargeTotal: combinedSurchargeTotal,
             taxPercentage:
               storeProfile?.taxPercentage != null
                 ? Number(storeProfile.taxPercentage)
@@ -2782,7 +2809,7 @@ export default function PosTerminal() {
         discount: splitInvoiceTotals
           ? { amount: splitInvoiceTotals.discountAmount }
           : footerDiscount,
-        surcharges: splitInvoiceTotals ? [] : posSurcharge.surcharges,
+        surcharges: splitInvoiceTotals ? [] : combinedSurchargeLines,
         surchargeTotal: splitInvoiceTotals
           ? splitInvoiceTotals.surchargeTotal
           : undefined,
@@ -3223,6 +3250,7 @@ export default function PosTerminal() {
     tablePrefilledRef.current = null;
     setKeypadDrawer(null);
     setCheckDiscount(null);
+    setQrSurchargeByOrderId({});
     setDiscountTarget(null);
     setIsDiscountDrawerOpen(false);
     resumeLoadedRef.current = null;
@@ -3567,9 +3595,19 @@ export default function PosTerminal() {
     stateOrRegion: storeProfile?.stateOrRegion,
   });
   const posSurchargeTotal = posSurcharge.totalSurchargeAmount;
+  const qrSurchargeTotal = sumQrSurchargeByOrderId(qrSurchargeByOrderId);
+  const qrSurchargeLines = qrSurchargeLinesFromByOrderId(qrSurchargeByOrderId);
+  const combinedSurchargeTotal =
+    Math.round((posSurchargeTotal + qrSurchargeTotal) * 100) / 100;
+  const combinedSurchargeLines = [
+    ...posSurcharge.surcharges,
+    ...qrSurchargeLines,
+  ];
   const posSurchargeLabel =
-    posSurcharge.surcharges.length === 1
-      ? posSurcharge.surcharges[0].description
+    combinedSurchargeLines.length === 1
+      ? combinedSurchargeLines[0].description ||
+        combinedSurchargeLines[0].label ||
+        "Surcharge"
       : "Surcharge";
   const discountAmount =
     checkDiscount?.discountAmount != null &&
@@ -3596,7 +3634,7 @@ export default function PosTerminal() {
     footerDiscount?.amount != null ? Number(footerDiscount.amount) : 0;
   const cartTotalAfterDiscount = Math.max(
     0,
-    cartSubtotal + posSurchargeTotal - remainingDiscountAmount,
+    cartSubtotal + combinedSurchargeTotal - remainingDiscountAmount,
   );
   const splitUnits = unpaidSplitUnits(
     expandCartLinesToSplitUnits(
@@ -3838,7 +3876,7 @@ export default function PosTerminal() {
             <PosOrderPanelFooter
               subtotal={cartSubtotal}
               discount={footerDiscount}
-              surchargeTotal={posSurchargeTotal}
+              surchargeTotal={combinedSurchargeTotal}
               surchargeLabel={posSurchargeLabel}
               taxPercentage={storeProfile.taxPercentage}
               hasUnsentItems={hasUnsentItems}
@@ -4033,7 +4071,7 @@ export default function PosTerminal() {
           splitCheckTotals={{
             subtotal: cartSubtotal,
             discount: footerDiscount,
-            surchargeTotal: posSurchargeTotal,
+            surchargeTotal: combinedSurchargeTotal,
             surchargeLabel: posSurchargeLabel,
           }}
           onSplitPaymentSimulated={handleSplitPaymentSimulated}

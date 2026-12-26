@@ -147,9 +147,7 @@ function sumUnpaidOrdersPricing(orders, payableOrderIds) {
   let surchargeTotal = 0;
   for (const order of unpaid) {
     subtotal += Number(order?.subtotal ?? order?.total ?? 0);
-    if (String(order?.source || "").trim() === "pos") {
-      surchargeTotal += Number(order?.surchargeTotal || 0);
-    }
+    surchargeTotal += Number(order?.surchargeTotal || 0);
   }
   return {
     subtotal: roundMapMoney(subtotal),

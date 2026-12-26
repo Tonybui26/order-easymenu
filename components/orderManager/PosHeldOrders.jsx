@@ -243,7 +243,7 @@ export default function PosHeldOrders() {
       } else {
         setPreviewLines(previewLinesFromResumeOrders(orders));
         setPreviewSections([]);
-        setPreviewSurchargeLines([]);
+        setPreviewSurchargeLines(buildHeldDrawerSurchargeLines(orders));
       }
       setPreviewError(null);
       setIsPreviewLoading(false);
@@ -334,9 +334,11 @@ export default function PosHeldOrders() {
     setPreviewSections([]);
     if (cached) {
       setPreviewLines(previewLinesFromResumeOrders(cached));
+      setPreviewSurchargeLines(buildHeldDrawerSurchargeLines(cached));
       setIsPreviewLoading(false);
     } else {
       setPreviewLines([]);
+      setPreviewSurchargeLines([]);
       setIsPreviewLoading(true);
     }
   }
@@ -929,6 +931,7 @@ export default function PosHeldOrders() {
         onCancel={handleCancelHeldOrder}
         isProcessing={isDrawerProcessing}
         previewLines={previewLines}
+        surchargeLines={previewSurchargeLines}
         isPreviewLoading={isPreviewLoading}
         previewError={previewError}
       />
