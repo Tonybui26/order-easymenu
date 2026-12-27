@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BellRing, Check, UserRoundPen } from "lucide-react";
+import { BellRing, Check, Plus, UserRoundPen } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import toast from "react-hot-toast";
 import { useMenuContext } from "@/components/context/MenuContext";
@@ -337,18 +337,42 @@ function PosProductCartQtyBadge({ cartQty }) {
   );
 }
 
-function PosProductDiscountBadge({ label }) {
+function PosProductDiscountBadge({ label, className }) {
   if (!label) return null;
   return (
-    <span className="absolute left-2 top-2 z-20 max-w-[calc(100%-3.5rem)] truncate rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-tight tracking-wide text-white shadow-sm xl:text-[11px]">
+    <span
+      className={cn(
+        "absolute left-2 top-2 z-20 max-w-[calc(100%-3.5rem)] truncate rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-tight tracking-wide text-white shadow-sm xl:text-[11px]",
+        className,
+      )}
+    >
       {label}
     </span>
+  );
+}
+
+function PosProductAddLineButton({ label, onClick, menuStyle = "style1" }) {
+  return (
+    <motion.button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      whileTap={{ scale: 0.72 }}
+      transition={{ type: "spring", stiffness: 720, damping: 11, mass: 0.55 }}
+      className={cn(
+        "absolute z-30 box-border flex size-6 items-center justify-center rounded-md border-2 border-white bg-[#89512d] text-white shadow-md",
+        menuStyle === "style2" ? "left-3 top-3" : "left-2 top-2",
+      )}
+    >
+      <Plus className="size-[18px]" strokeWidth={2.75} />
+    </motion.button>
   );
 }
 
 function PosProductCard({
   item,
   onAdd,
+  onAddAsNewLine,
   disabled = false,
   useKitchenPrintAliases = false,
   menuStyle = "style1",
@@ -371,6 +395,18 @@ function PosProductCard({
     new Date(),
     storeTimezone,
   );
+  const showAddLineButton = !disabled && typeof onAddAsNewLine === "function";
+  const discountBadgeClassName = showAddLineButton
+    ? isStyle2
+      ? "left-3 top-10 max-w-[calc(100%-1.5rem)]"
+      : "left-2 top-9 max-w-[calc(100%-1.5rem)]"
+    : undefined;
+
+  function handleAddAsNewLine(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    onAddAsNewLine?.(item);
+  }
 
   if (isStyle2) {
     const overlayGradient = isInCart
@@ -378,94 +414,118 @@ function PosProductCard({
       : "linear-gradient(to bottom, rgba(102,102,102,0) 0%, rgba(0,0,0,1) 89%)";
 
     return (
+      <div className="relative w-full">
+        <button
+          type="button"
+          onClick={() => onAdd?.(item)}
+          disabled={disabled}
+          className="relative aspect-square w-full overflow-hidden rounded-2xl border-[6px] border-white bg-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
+        >
+          {hasImage ? (
+            <>
+              <Image
+                src={item.PhotoSrc}
+                alt={displayTitle}
+                fill
+                sizes="20vw"
+                className="object-cover"
+              />
+              <div
+                className="absolute inset-0 opacity-[0.35]"
+                style={{ backgroundImage: overlayGradient }}
+              />
+              <span
+                className={cn(
+                  "absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t to-transparent px-3 pb-3.5 pt-6 text-center text-sm font-bold leading-snug text-white xl:text-base",
+                  isInCart ? "from-[#301C0F]/70" : "from-black/45",
+                )}
+              >
+                <span className="line-clamp-3">{displayTitle}</span>
+              </span>
+            </>
+          ) : (
+            <span
+              className={cn(
+                "absolute inset-0 z-10 flex items-center justify-center px-3 text-center text-sm font-bold leading-snug text-neutral-800 xl:text-base",
+                !noPhotoBackground && "bg-neutral-100",
+              )}
+              style={
+                noPhotoBackground
+                  ? { backgroundColor: noPhotoBackground }
+                  : undefined
+              }
+            >
+              <span className="line-clamp-3">{displayTitle}</span>
+            </span>
+          )}
+          <PosProductDiscountBadge
+            label={discountBadge}
+            className={discountBadgeClassName}
+          />
+          <PosProductCartQtyBadge cartQty={cartQty} />
+        </button>
+        {showAddLineButton ? (
+          <PosProductAddLineButton
+            label={`Add ${displayTitle} as a new line`}
+            onClick={handleAddAsNewLine}
+            menuStyle={menuStyle}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full">
       <button
         type="button"
         onClick={() => onAdd?.(item)}
         disabled={disabled}
-        className="relative aspect-square w-full overflow-hidden rounded-2xl border-[6px] border-white bg-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
+        className="relative flex w-full flex-col overflow-hidden rounded-lg bg-white shadow-[0_0_0_1px_#1a1a1a0f] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
       >
+        <PosProductDiscountBadge
+          label={discountBadge}
+          className={discountBadgeClassName}
+        />
+        <PosProductCartQtyBadge cartQty={cartQty} />
         {hasImage ? (
           <>
-            <Image
-              src={item.PhotoSrc}
-              alt={displayTitle}
-              fill
-              sizes="20vw"
-              className="object-cover"
-            />
-            <div
-              className="absolute inset-0 opacity-[0.35]"
-              style={{ backgroundImage: overlayGradient }}
-            />
-            <span
-              className={cn(
-                "absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t to-transparent px-3 pb-3.5 pt-6 text-center text-sm font-bold leading-snug text-white xl:text-base",
-                isInCart ? "from-[#301C0F]/70" : "from-black/45",
-              )}
-            >
-              <span className="line-clamp-3">{displayTitle}</span>
-            </span>
+            <div className="relative aspect-square w-full bg-neutral-100">
+              <Image
+                src={item.PhotoSrc}
+                alt={displayTitle}
+                fill
+                sizes="20vw"
+                className="object-cover"
+              />
+            </div>
+            <div className="px-2 py-2.5 text-center text-base font-semibold leading-snug text-neutral-900 xl:text-lg">
+              {displayTitle}
+            </div>
           </>
         ) : (
-          <span
-            className={cn(
-              "absolute inset-0 z-10 flex items-center justify-center px-3 text-center text-sm font-bold leading-snug text-neutral-800 xl:text-base",
-              !noPhotoBackground && "bg-neutral-100",
-            )}
+          <div
+            className="flex aspect-square w-full items-center justify-center px-3 py-8"
             style={
               noPhotoBackground
                 ? { backgroundColor: noPhotoBackground }
                 : undefined
             }
           >
-            <span className="line-clamp-3">{displayTitle}</span>
-          </span>
+            <span className="line-clamp-4 text-center text-base font-semibold leading-snug text-neutral-900 xl:text-lg">
+              {displayTitle}
+            </span>
+          </div>
         )}
-        <PosProductDiscountBadge label={discountBadge} />
-        <PosProductCartQtyBadge cartQty={cartQty} />
       </button>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={() => onAdd?.(item)}
-      disabled={disabled}
-      className="relative flex w-full flex-col overflow-hidden rounded-lg bg-white shadow-[0_0_0_1px_#1a1a1a0f] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
-    >
-      <PosProductDiscountBadge label={discountBadge} />
-      <PosProductCartQtyBadge cartQty={cartQty} />
-      {hasImage ? (
-        <>
-          <div className="relative aspect-square w-full bg-neutral-100">
-            <Image
-              src={item.PhotoSrc}
-              alt={displayTitle}
-              fill
-              sizes="20vw"
-              className="object-cover"
-            />
-          </div>
-          <div className="px-2 py-2.5 text-center text-base font-semibold leading-snug text-neutral-900 xl:text-lg">
-            {displayTitle}
-          </div>
-        </>
-      ) : (
-        <div
-          className="flex aspect-square w-full items-center justify-center px-3 py-8"
-          style={
-            noPhotoBackground
-              ? { backgroundColor: noPhotoBackground }
-              : undefined
-          }
-        >
-          <span className="line-clamp-4 text-center text-base font-semibold leading-snug text-neutral-900 xl:text-lg">
-            {displayTitle}
-          </span>
-        </div>
-      )}
-    </button>
+      {showAddLineButton ? (
+        <PosProductAddLineButton
+          label={`Add ${displayTitle} as a new line`}
+          onClick={handleAddAsNewLine}
+          menuStyle={menuStyle}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -1183,6 +1243,7 @@ export default function PosTerminal() {
     variantsPayload,
     modifiersPayload,
     unitPrice,
+    { forceNewLine = false } = {},
   ) {
     const basePrice = computeLineBasePrice(
       variantsPayload,
@@ -1190,20 +1251,24 @@ export default function PosTerminal() {
     );
     const configKey = cartConfigKey(variantsPayload, modifiersPayload);
     setCartLines((prev) => {
-      const existingIndex = prev.findIndex(
-        (line) =>
-          line.itemId === item.id &&
-          line.configKey === configKey &&
-          isSendableCartLine(line),
-      );
-      if (existingIndex >= 0) {
-        return prev.map((line, index) =>
-          index === existingIndex
-            ? { ...line, quantity: (line.quantity || 1) + 1 }
-            : line,
+      if (!forceNewLine) {
+        const existingIndex = prev.findIndex(
+          (line) =>
+            line.itemId === item.id &&
+            line.configKey === configKey &&
+            isSendableCartLine(line),
         );
+        if (existingIndex >= 0) {
+          return prev.map((line, index) =>
+            index === existingIndex
+              ? { ...line, quantity: (line.quantity || 1) + 1 }
+              : line,
+          );
+        }
       }
-      const lineId = `${item.id}-${Date.now()}`;
+      const lineId = `${item.id}-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}`;
       registerEnteringLine(lineId);
       return [
         {
@@ -1422,6 +1487,27 @@ export default function PosTerminal() {
       built.variantsPayload,
       built.modifiersPayload,
       built.price,
+    );
+  }
+
+  function handleAddItemAsNewLine(item) {
+    if (isViewOnly) return;
+    closeCustomization();
+    const variantMap = buildDefaultVariantSelections(
+      item,
+      globalVariants || {},
+    );
+    const modifierMap = buildDefaultModifierSelections(
+      item,
+      globalModifiers || {},
+    );
+    const built = buildLineFromSelections(item, variantMap, modifierMap);
+    addConfiguredLine(
+      item,
+      built.variantsPayload,
+      built.modifiersPayload,
+      built.price,
+      { forceNewLine: true },
     );
   }
 
@@ -4301,6 +4387,7 @@ export default function PosTerminal() {
                               key={item.id}
                               item={item}
                               onAdd={handleAddItem}
+                              onAddAsNewLine={handleAddItemAsNewLine}
                               disabled={isViewOnly}
                               useKitchenPrintAliases={useKitchenPrintAliases}
                               menuStyle={posMenuStyle}
@@ -4363,6 +4450,7 @@ export default function PosTerminal() {
                                 key={`${row.id}-${item.id}`}
                                 item={item}
                                 onAdd={handleAddItem}
+                                onAddAsNewLine={handleAddItemAsNewLine}
                                 disabled={isViewOnly}
                                 useKitchenPrintAliases={useKitchenPrintAliases}
                                 menuStyle={posMenuStyle}
