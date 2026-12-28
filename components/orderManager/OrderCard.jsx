@@ -20,6 +20,7 @@ import {
   Users,
   ChevronDown,
   Undo2,
+  StickyNote,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { sendOrderReceiptEmail } from "@/lib/api/fetchApi";
@@ -1299,21 +1300,35 @@ export default function OrderCard({
                         {/* Completion checkbox - only show when order is preparing */}
                         {canMarkItemDone && (
                           <span
-                            aria-hidden
-                            className={`mt-0.5 flex flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
-                              isKdsPreparing ? "size-3.5" : "size-5 xl:size-6"
-                            } ${
-                              itemDone
-                                ? "border-green-500 bg-green-500 text-white"
-                                : "border-gray-300"
-                            }`}
+                            className={
+                              kitchenDisplayEnabled
+                                ? "inline-flex h-6 shrink-0 items-center"
+                                : undefined
+                            }
                           >
-                            {itemDone && (
-                              <Check
-                                className={isKdsPreparing ? "h-2 w-2" : "h-3 w-3"}
-                                strokeWidth={isKdsPreparing ? 3 : 2}
-                              />
-                            )}
+                            <span
+                              aria-hidden
+                              className={`flex flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                                kitchenDisplayEnabled
+                                  ? "size-4"
+                                  : "mt-0.5 size-5 xl:size-6"
+                              } ${
+                                itemDone
+                                  ? "border-green-500 bg-green-500 text-white"
+                                  : "border-gray-300"
+                              }`}
+                            >
+                              {itemDone && (
+                                <Check
+                                  className={
+                                    kitchenDisplayEnabled
+                                      ? "h-2.5 w-2.5"
+                                      : "h-3 w-3"
+                                  }
+                                  strokeWidth={kitchenDisplayEnabled ? 3 : 2}
+                                />
+                              )}
+                            </span>
                           </span>
                         )}
 
@@ -1347,11 +1362,18 @@ export default function OrderCard({
                           ) : null}
                           {item.selectedVariants &&
                             item.selectedVariants.length > 0 && (
-                              <p className="text-sm font-medium text-gray-700">
+                              <p
+                                className={`${
+                                  kitchenDisplayEnabled ? "text-base" : "text-sm"
+                                } font-medium text-gray-700`}
+                              >
                                 {item.selectedVariants
-                                  .map(
-                                    (variant) =>
-                                      `${getCustomerDisplayName(variant.groupName)}: ${getCustomerDisplayName(variant.optionName)}`,
+                                  .map((variant) =>
+                                    kitchenDisplayEnabled
+                                      ? getCustomerDisplayName(
+                                          variant.optionName,
+                                        )
+                                      : `${getCustomerDisplayName(variant.groupName)}: ${getCustomerDisplayName(variant.optionName)}`,
                                   )
                                   .join(", ")}
                               </p>
@@ -1359,17 +1381,34 @@ export default function OrderCard({
                           <ModifierChoicesGrouped
                             modifiers={item.selectedModifiers}
                             className="text-sm text-gray-700"
+                            optionClassName={
+                              kitchenDisplayEnabled ? "text-base" : undefined
+                            }
                           />
-                          {item.notes && (
-                            <div className="mt-2 rounded-lg border border-yellow-100 bg-yellow-50 p-2">
-                              <p className="mb-1 text-xs font-medium text-yellow-800">
-                                Note
-                              </p>
-                              <p className="text-xs text-yellow-700">
-                                {item.notes}
-                              </p>
-                            </div>
-                          )}
+                          {item.notes &&
+                            (kitchenDisplayEnabled ? (
+                              <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-100 p-2 text-amber-900">
+                                <span className="inline-flex h-[1.375rem] shrink-0 items-center text-base leading-snug">
+                                  <StickyNote
+                                    className="size-4"
+                                    strokeWidth={2.25}
+                                    aria-hidden
+                                  />
+                                </span>
+                                <p className="text-base leading-snug">
+                                  {item.notes}
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="mt-2 rounded-lg border border-yellow-100 bg-yellow-50 p-2">
+                                <p className="mb-1 text-xs font-medium text-yellow-800">
+                                  Note
+                                </p>
+                                <p className="text-xs text-yellow-700">
+                                  {item.notes}
+                                </p>
+                              </div>
+                            ))}
                         </div>
                       </div>
                       {kitchenDisplayEnabled ? null : (

@@ -24,7 +24,11 @@ export function groupSelectedModifiersByGroupName(selectedModifiers) {
   return Array.from(map.entries());
 }
 
-export function ModifierChoicesGrouped({ modifiers, className }) {
+export function ModifierChoicesGrouped({
+  modifiers,
+  className,
+  optionClassName,
+}) {
   if (!modifiers?.length) return null;
   const groups = groupSelectedModifiersByGroupName(modifiers);
   return (
@@ -32,7 +36,11 @@ export function ModifierChoicesGrouped({ modifiers, className }) {
       {groups.map(([groupName, options]) => (
         <div key={groupName} className="mt-1 first:mt-0">
           <p className="font-medium">{getCustomerDisplayName(groupName)}:</p>
-          <ul className="ml-0 list-none space-y-0.5 pl-0">
+          <ul
+            className={`ml-0 list-none space-y-0.5 pl-0${
+              optionClassName ? ` ${optionClassName}` : ""
+            }`}
+          >
             {options.map((mod, i) => (
               <li key={`${String(mod.optionId)}-${i}`}>
                 - {getCustomerDisplayName(mod.optionName)}
