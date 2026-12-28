@@ -55,6 +55,13 @@ import {
   applyManualLineDiscount,
   clearManualLineDiscount,
 } from "@/lib/pos/posLineDiscount";
+import {
+  applyManualBaseLinePricing,
+  applySavedLineBasePrice,
+  chargedLineBasePrice,
+  didVariantSelectionChange,
+  stripCartLineDiscountFields,
+} from "@/lib/pos/posManualLinePrice";
 import { formatActiveProductDiscountBadge } from "@/lib/pricing/productDiscount";
 import {
   isExternalContextCartLine,
@@ -99,6 +106,7 @@ import PosItemCustomizePanel from "./PosItemCustomizePanel";
 import PosCartLine from "./PosCartLine";
 import PosItemNoteDrawer from "./PosItemNoteDrawer";
 import PosOpenItemDrawer from "./PosOpenItemDrawer";
+import PosLinePriceModal from "./PosLinePriceModal";
 import PosCancelSentLineDrawer, {
   POS_CANCEL_SENT_LINE_DRAWER_CLOSED,
 } from "./PosCancelSentLineDrawer";
@@ -613,6 +621,7 @@ export default function PosTerminal() {
   const [isDiscountDrawerOpen, setIsDiscountDrawerOpen] = useState(false);
   /** @type {[null | { type: "check" } | { type: "line", lineId: string }, Function]} */
   const [discountTarget, setDiscountTarget] = useState(null);
+  const [priceEditLineId, setPriceEditLineId] = useState(null);
   const [checkDiscount, setCheckDiscount] = useState(null);
   const [qrSurchargeByOrderId, setQrSurchargeByOrderId] = useState({});
   const [isPaymentDrawerOpen, setIsPaymentDrawerOpen] = useState(false);
@@ -1379,19 +1388,11 @@ export default function PosTerminal() {
     setCartLines((prev) =>
       prev.map((line) => {
         if (line.lineId !== customizingLineId) return line;
-        const {
-          preManualUnitPrice: _preManualUnitPrice,
-          manualDiscount: _manualDiscount,
-          ...rest
-        } = line;
-        return {
-          ...rest,
-          basePrice: built.basePrice,
-          price: built.price,
-          selectedVariants: built.variantsPayload,
-          selectedModifiers: built.modifiersPayload,
-          configKey: built.configKey,
-        };
+        return refreshLinePricing(
+          line,
+          built.variantsPayload,
+          built.modifiersPayload,
+        );
       }),
     );
   }
@@ -1598,6 +1599,7 @@ export default function PosTerminal() {
     if (lineId === customizingLineId) closeCustomization();
     if (lineId === optionsLineId) setOptionsLineId(null);
     if (lineId === noteLineId) setNoteLineId(null);
+    if (lineId === priceEditLineId) setPriceEditLineId(null);
   }
 
   function dropOrderFromCheck(orderId) {
@@ -1724,6 +1726,19 @@ export default function PosTerminal() {
   }
 
   function refreshLinePricing(line, selectedVariants, selectedModifiers) {
+    const configKey = cartConfigKey(selectedVariants, selectedModifiers);
+    if (
+      line.isManualPrice &&
+      !didVariantSelectionChange(line.selectedVariants, selectedVariants)
+    ) {
+      return applyManualBaseLinePricing(
+        line,
+        selectedVariants,
+        selectedModifiers,
+        configKey,
+      );
+    }
+
     const item = itemsById.get(line.itemId);
     const basePrice = computeLineBasePrice(
       selectedVariants,
@@ -1735,12 +1750,8 @@ export default function PosTerminal() {
       item,
       storeProfile?.timezone,
     );
-    const configKey = cartConfigKey(selectedVariants, selectedModifiers);
-    const {
-      preManualUnitPrice: _preManualUnitPrice,
-      manualDiscount: _manualDiscount,
-      ...rest
-    } = line;
+    const { isManualPrice: _isManualPrice, ...rest } =
+      stripCartLineDiscountFields(line);
     return {
       ...rest,
       selectedVariants,
@@ -2153,6 +2164,36 @@ export default function PosTerminal() {
     setOptionsLineId(null);
     setDiscountTarget({ type: "line", lineId });
     setIsDiscountDrawerOpen(true);
+  }
+
+  function handleCartLinePriceClick(lineId) {
+    if (isViewOnly) return;
+    const line = cartLines.find((entry) => entry.lineId === lineId);
+    if (!line || !isOpenCartLine(line) || isQrCounterEditableCartLine(line)) {
+      return;
+    }
+    setOptionsLineId(null);
+    setPriceEditLineId(lineId);
+  }
+
+  function handleCloseLinePriceModal() {
+    setPriceEditLineId(null);
+  }
+
+  function handleSaveLinePrice(nextBasePrice) {
+    const lineId = priceEditLineId;
+    setPriceEditLineId(null);
+    if (!lineId) return;
+
+    setCartLines((prev) =>
+      prev.map((line) => {
+        if (line.lineId !== lineId) return line;
+        if (!isOpenCartLine(line) || isQrCounterEditableCartLine(line)) {
+          return line;
+        }
+        return applySavedLineBasePrice(line, nextBasePrice);
+      }),
+    );
   }
 
   function handleCloseDiscountDrawer() {
@@ -3945,6 +3986,13 @@ export default function PosTerminal() {
                           }
                           onOptionsClick={handleCartLineOptionsClick}
                           onDiscountClick={handleCartLineDiscountClick}
+                          onPriceClick={
+                            !isViewOnly &&
+                            isOpenCartLine(line) &&
+                            !isQrCounterEditableCartLine(line)
+                              ? handleCartLinePriceClick
+                              : undefined
+                          }
                           onSelect={handleSelectCartLine}
                           onQtyClick={handleQtyClick}
                           onRemoveLine={handleRemoveLine}
@@ -4036,6 +4084,20 @@ export default function PosTerminal() {
             }}
           />
         ) : null}
+
+        <PosLinePriceModal
+          key={priceEditLineId || "pos-line-price-closed"}
+          isOpen={Boolean(priceEditLineId)}
+          itemName={
+            cartLines.find((line) => line.lineId === priceEditLineId)?.title ||
+            ""
+          }
+          initialPrice={chargedLineBasePrice(
+            cartLines.find((line) => line.lineId === priceEditLineId),
+          )}
+          onClose={handleCloseLinePriceModal}
+          onSave={handleSaveLinePrice}
+        />
 
         <PosTableEntryDrawer
           isOpen={Boolean(keypadDrawer)}

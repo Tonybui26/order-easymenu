@@ -67,6 +67,7 @@ export default function PosCartLine({
   onOptionsOpenChange,
   onOptionsClick,
   onDiscountClick,
+  onPriceClick,
   onSelect,
   onQtyClick,
   onRemoveLine,
@@ -96,6 +97,8 @@ export default function PosCartLine({
   const showRemoveUnsentButton = !readOnly && !isSentToKitchen && !isCancelled;
   const showRemoveOptionButton = showRemoveUnsentButton && !lockOptionEdits;
   const showDiscountAction = Boolean(canDiscount) && showRemoveUnsentButton;
+  const canEditPrice =
+    Boolean(onPriceClick) && showRemoveUnsentButton && !lockOptionEdits;
   const canSwipeOptions =
     !readOnly &&
     !isCancelled &&
@@ -427,11 +430,44 @@ export default function PosCartLine({
           </div>
 
           <span
+            role={canEditPrice ? "button" : undefined}
+            tabIndex={canEditPrice ? 0 : undefined}
+            onClick={
+              canEditPrice
+                ? (event) => {
+                    event.stopPropagation();
+                    if (suppressClickRef.current || isDraggingRef.current) {
+                      return;
+                    }
+                    if (isRevealed || isOptionsOpen) {
+                      snapTo(false);
+                      return;
+                    }
+                    onPriceClick?.(line.lineId);
+                  }
+                : undefined
+            }
+            onKeyDown={
+              canEditPrice
+                ? (event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onPriceClick?.(line.lineId);
+                  }
+                : undefined
+            }
             className={cn(
-              "inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border-neutral-200 bg-white px-1.5 text-xs font-semibold tabular-nums text-neutral-800 xl:h-8 xl:px-2 xl:text-sm",
+              "inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-xs font-semibold tabular-nums text-neutral-800 xl:h-8 xl:px-2 xl:text-sm",
+              canEditPrice
+                ? "cursor-pointer bg-neutral-100 transition-colors hover:bg-neutral-200 active:bg-neutral-300"
+                : "border-neutral-200 bg-white",
               strikeClass,
               isCancelled && "text-neutral-400",
             )}
+            aria-label={
+              canEditPrice ? `Edit price of ${displayTitle}` : undefined
+            }
           >
             {hasProductDiscount ? (
               <>
