@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Image from "next/image";
 import {
   computeIncludedTaxFromInclusiveTotal,
@@ -85,6 +86,66 @@ export default function CustomerDisplayOrderView({
   const surchargeAmount = Number(payload?.surchargeAmount || 0);
   const total = Number(payload?.total ?? payload?.subtotal ?? 0);
   const taxAmount = computeIncludedTaxFromInclusiveTotal(total, taxPercentage);
+  const listRef = useRef(null);
+  const linesScrollKey = lines
+    .map(
+      (line) =>
+        `${line.id || ""}:${line.quantity || 1}:${(line.options || []).join(",")}`,
+    )
+    .join("|");
+
+  useEffect(() => {
+    const listEl = listRef.current;
+    if (!listEl) return undefined;
+
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) return undefined;
+
+    let direction = 1;
+    let lastTs = performance.now();
+    let pauseUntil = lastTs + 600;
+    const speedPxPerSec = 40;
+    const pauseMs = 900;
+    const overflowSlackPx = 4;
+
+    function maxScroll() {
+      return Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+    }
+
+    function tick(ts) {
+      const deltaSec = Math.min(1, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      const limit = maxScroll();
+      if (limit <= overflowSlackPx) {
+        listEl.scrollTop = 0;
+        return;
+      }
+
+      if (ts < pauseUntil) return;
+
+      listEl.scrollTop += direction * speedPxPerSec * deltaSec;
+
+      if (direction > 0 && listEl.scrollTop >= limit - 0.5) {
+        listEl.scrollTop = limit;
+        direction = -1;
+        pauseUntil = ts + pauseMs;
+      } else if (direction < 0 && listEl.scrollTop <= 0.5) {
+        listEl.scrollTop = 0;
+        direction = 1;
+        pauseUntil = ts + pauseMs;
+      }
+    }
+
+    listEl.scrollTop = 0;
+    const intervalId = window.setInterval(() => tick(performance.now()), 32);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [linesScrollKey]);
 
   return (
     <main className="flex h-[100dvh] flex-col overflow-hidden bg-[#f2f2f2] text-neutral-900">
@@ -123,7 +184,10 @@ export default function CustomerDisplayOrderView({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+      <div
+        ref={listRef}
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+      >
         <ul className="overflow-hidden rounded-xl bg-white">
           {lines.map((line, index) => (
             <li
