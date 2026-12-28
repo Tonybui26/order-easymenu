@@ -207,7 +207,7 @@ export default function CustomerDisplayOrderView({
                     {line.name}
                   </p>
                   {Array.isArray(line.options) && line.options.length > 0 ? (
-                    <ul className="mt-1 space-y-0.5 pl-7 text-[11px] text-neutral-500 sm:text-xs">
+                    <ul className="mt-1 space-y-0.5 pl-7 text-[13px] leading-snug text-neutral-500 sm:text-sm">
                       {line.options.map((option) => (
                         <li key={`${line.id}-${option}`}>{option}</li>
                       ))}
