@@ -18,7 +18,17 @@
  * @property {CustomerDisplayCartLine[]} [lines]
  * @property {number} [subtotal]
  * @property {number} [discountAmount]
+ * @property {string} [discountType]
+ * @property {number|null} [discountPercent]
+ * @property {number} [surchargeAmount]
+ * @property {{ label: string, amount: number }[]} [surcharges]
  * @property {number} [total]
+ * @property {string} [tableNumber]
+ * @property {string} [customerName]
+ * @property {string} [orderType]
+ * @property {string} [headerKind]
+ * @property {string} [headerValue]
+ * @property {string} [headerType]
  */
 
 /**

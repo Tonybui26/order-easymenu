@@ -3736,6 +3736,12 @@ export default function PosTerminal() {
         combinedSurchargeLines[0].label ||
         "Surcharge"
       : "Surcharge";
+  const customerDisplaySurchargeKey = combinedSurchargeLines
+    .map(
+      (entry) =>
+        `${entry?.description || entry?.label || ""}:${Number(entry?.amount || 0)}`,
+    )
+    .join("|");
   const discountAmount =
     checkDiscount?.discountAmount != null &&
     Number(checkDiscount.discountAmount) > 0
@@ -3819,7 +3825,17 @@ export default function PosTerminal() {
       isPayableLine: isPayableCartLine,
       subtotal: cartSubtotal,
       discountAmount: remainingDiscountAmount || 0,
+      discountType: footerDiscount?.type || "",
+      discountPercent: footerDiscount?.percent ?? null,
       total: cartTotalAfterDiscount,
+      tableNumber: resolvedTableNumber,
+      customerName,
+      orderType: resolvedOrderType,
+      headerKind: orderHeader.kindLabel,
+      headerValue: orderHeader.valueLabel,
+      headerType: orderHeader.typeLabel,
+      surcharges: combinedSurchargeLines,
+      surchargeAmount: combinedSurchargeTotal,
     });
     updateCustomerDisplayCart(snapshot).catch(() => {});
   }, [
@@ -3827,6 +3843,16 @@ export default function PosTerminal() {
     cartSubtotal,
     remainingDiscountAmount,
     cartTotalAfterDiscount,
+    footerDiscount?.type,
+    footerDiscount?.percent,
+    resolvedTableNumber,
+    customerName,
+    resolvedOrderType,
+    orderHeader.kindLabel,
+    orderHeader.valueLabel,
+    orderHeader.typeLabel,
+    customerDisplaySurchargeKey,
+    combinedSurchargeTotal,
   ]);
 
   useEffect(() => {

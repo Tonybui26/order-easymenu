@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useMenuContext } from "@/components/context/MenuContext";
+import CustomerDisplayOrderView from "@/components/customerDisplay/CustomerDisplayOrderView";
 import { subscribeCustomerDisplayCartPreview } from "@/lib/customerDisplay/customerDisplay";
 import { getCfdIdleBackgroundImageUrl } from "@/lib/pos/posConfig";
 import logoIcon from "../../public/images/logo.svg";
@@ -50,7 +51,16 @@ const SAMPLE_CART_PAYLOAD = {
   ],
   subtotal: 82,
   discountAmount: 5,
-  total: 77,
+  discountType: "dollar",
+  surchargeAmount: 8.2,
+  surcharges: [{ label: "Public holiday surcharge", amount: 8.2 }],
+  total: 85.2,
+  tableNumber: "A1",
+  customerName: "Mai",
+  orderType: "dine-in",
+  headerKind: "Table",
+  headerValue: "A1",
+  headerType: "DINE-IN",
 };
 
 function getTimeGreeting(date = new Date()) {
@@ -58,10 +68,6 @@ function getTimeGreeting(date = new Date()) {
   if (hour < 12) return "Good Morning ☀️";
   if (hour < 17) return "Good Afternoon ⛅️";
   return "Good Evening 🌙";
-}
-
-function formatMoney(amount) {
-  return `$${Number(amount || 0).toFixed(2)}`;
 }
 
 function CustomerDisplayPoweredByFooter() {
@@ -93,7 +99,7 @@ function CustomerDisplayPoweredByFooter() {
  * Laptop testing uses a same-browser preview channel to a second tab.
  */
 export default function CustomerDisplayPage() {
-  const { menuConfig } = useMenuContext();
+  const { menuConfig, storeProfile } = useMenuContext();
   const idleBackgroundUrl = getCfdIdleBackgroundImageUrl(menuConfig);
   const [payload, setPayload] = useState(
     USE_SAMPLE_CART ? SAMPLE_CART_PAYLOAD : IDLE_PAYLOAD,
@@ -144,9 +150,6 @@ export default function CustomerDisplayPage() {
     payload?.mode === "cart" &&
     Array.isArray(payload.lines) &&
     payload.lines.length > 0;
-  const lines = isCart ? payload.lines : [];
-  const discountAmount = Number(payload?.discountAmount || 0);
-  const total = Number(payload?.total ?? payload?.subtotal ?? 0);
 
   if (!isCart) {
     if (idleBackgroundUrl) {
@@ -178,57 +181,9 @@ export default function CustomerDisplayPage() {
   }
 
   return (
-    <main className="relative flex min-h-[100dvh] flex-col bg-white text-neutral-900">
-      <header className="border-b border-neutral-200 px-6 py-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Your order</h1>
-      </header>
-
-      <div className="flex-1 overflow-y-auto px-6 py-4">
-        <ul className="space-y-4">
-          {lines.map((line) => (
-            <li
-              key={line.id || `${line.name}-${line.quantity}`}
-              className="flex items-start justify-between gap-4"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="text-lg font-medium leading-snug">
-                  <span className="tabular-nums text-neutral-500">
-                    {line.quantity}×
-                  </span>{" "}
-                  {line.name}
-                </p>
-                {Array.isArray(line.options) && line.options.length > 0 ? (
-                  <ul className="mt-1 space-y-0.5 pl-1 text-sm text-neutral-500">
-                    {line.options.map((option) => (
-                      <li key={`${line.id}-${option}`}>{option}</li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-              <p className="shrink-0 text-lg font-medium tabular-nums">
-                {formatMoney(line.lineTotal)}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="shrink-0 border-t border-neutral-200 px-6 py-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-        {discountAmount > 0 ? (
-          <div className="mb-2 flex items-center justify-between text-base text-neutral-500">
-            <span>Discount</span>
-            <span className="tabular-nums">−{formatMoney(discountAmount)}</span>
-          </div>
-        ) : null}
-        <div className="flex items-center justify-between">
-          <span className="text-xl font-semibold">Total</span>
-          <span className="text-3xl font-bold tabular-nums">
-            {formatMoney(total)}
-          </span>
-        </div>
-      </div>
-
-      <CustomerDisplayPoweredByFooter />
-    </main>
+    <CustomerDisplayOrderView
+      payload={payload}
+      taxPercentage={storeProfile?.taxPercentage}
+    />
   );
 }
