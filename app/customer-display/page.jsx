@@ -146,10 +146,7 @@ export default function CustomerDisplayPage() {
     return () => window.clearInterval(intervalId);
   }, []);
 
-  const isCart =
-    payload?.mode === "cart" &&
-    Array.isArray(payload.lines) &&
-    payload.lines.length > 0;
+  const isCart = payload?.mode === "cart";
 
   if (!isCart) {
     if (idleBackgroundUrl) {

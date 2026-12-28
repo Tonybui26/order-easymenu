@@ -97,6 +97,8 @@ import {
   isTableServicePaid,
   resolveSoleTableTimedService,
 } from "@/lib/pos/timedServiceConfig";
+import { updateCustomerDisplayCart } from "@/lib/customerDisplay/customerDisplay";
+import { buildTableMapCustomerDisplaySnapshot } from "@/lib/customerDisplay/tableMapCustomerDisplay";
 import {
   isLinklyPosCardReady,
   isMx51PosCardReady,
@@ -260,6 +262,9 @@ export default function PosTableMap() {
   const resumeOrdersCacheRef = useRef(new Map());
   /** Paid table-time sale, so Print Invoice does not charge the table twice. */
   const tableTimeSaleRef = useRef(null);
+  /** Keep the rear display when this screen hands the check to the POS menu. */
+  const keepCustomerDisplayRef = useRef(false);
+  const customerDisplaySnapshotRef = useRef(null);
 
   const selectedMap =
     tableMaps.find((map) => map.id === selectedMapId) || tableMaps[0] || null;
@@ -694,6 +699,96 @@ export default function PosTableMap() {
     setIsPreviewLoading(false);
   }
 
+  useEffect(() => {
+    if (isMergeMode || isTransferMode) return undefined;
+
+    if (drawerTableName) {
+      const serviceCharge =
+        tableTimedService && drawerServiceChargeDue && drawerRoundStartedAt
+          ? computeTimedServiceCharge(
+              tableTimedService,
+              drawerRoundStartedAt,
+              Date.now(),
+              storeProfile?.timezone,
+            )
+          : null;
+      const serviceSurcharge = computeTimedServiceSurcharge(
+        serviceCharge?.amount || 0,
+        { posSurcharges, storeProfile },
+      );
+      const serviceAmount =
+        Math.round(
+          ((serviceCharge?.amount || 0) +
+            Number(serviceSurcharge.totalSurchargeAmount || 0)) *
+            100,
+        ) / 100;
+      const extraSurcharges = [];
+      if (Number(serviceCharge?.amount || 0) > 0) {
+        extraSurcharges.push({
+          label: tableTimedService?.name || "Table time",
+          amount: serviceCharge.amount,
+        });
+      }
+      for (const entry of serviceSurcharge.surcharges || []) {
+        extraSurcharges.push({
+          label: entry.description || entry.type || "Surcharge",
+          amount: entry.amount,
+        });
+      }
+      const snapshot = buildTableMapCustomerDisplaySnapshot({
+        tableName: drawerTableName,
+        heldOrder: drawerHeldOrder,
+        previewSections,
+        surchargeLines: previewSurchargeLines,
+        extraSurcharges,
+        serviceAmount,
+      });
+      customerDisplaySnapshotRef.current = snapshot;
+      keepCustomerDisplayRef.current = true;
+      updateCustomerDisplayCart(snapshot).catch(() => {});
+      return undefined;
+    }
+
+    if (tenderTarget && customerDisplaySnapshotRef.current) {
+      keepCustomerDisplayRef.current = true;
+      updateCustomerDisplayCart(customerDisplaySnapshotRef.current).catch(
+        () => {},
+      );
+      return undefined;
+    }
+
+    if (navigatingTableNames.length > 0) {
+      keepCustomerDisplayRef.current = true;
+      return undefined;
+    }
+
+    keepCustomerDisplayRef.current = false;
+    customerDisplaySnapshotRef.current = null;
+    updateCustomerDisplayCart({ mode: "idle", lines: [] }).catch(() => {});
+    return undefined;
+  }, [
+    drawerTableName,
+    drawerHeldOrder,
+    previewSections,
+    previewSurchargeLines,
+    drawerServiceChargeDue,
+    drawerRoundStartedAt,
+    tableTimedService,
+    posSurcharges,
+    storeProfile,
+    tenderTarget,
+    navigatingTableNames,
+    isMergeMode,
+    isTransferMode,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (keepCustomerDisplayRef.current) return;
+      updateCustomerDisplayCart({ mode: "idle", lines: [] }).catch(() => {});
+    };
+  }, []);
+
   function handleTakeaway() {
     navigate("/pos?orderType=takeaway");
   }
@@ -972,6 +1067,12 @@ export default function PosTableMap() {
       } else {
         params.set("table", seatNames[0]);
       }
+      keepCustomerDisplayRef.current = true;
+      const snapshot = buildTableMapCustomerDisplaySnapshot({
+        tableName: seatNames.join(", "),
+      });
+      customerDisplaySnapshotRef.current = snapshot;
+      updateCustomerDisplayCart(snapshot).catch(() => {});
       setNavigatingTableNames(seatNames);
       navigate(`/pos?${params.toString()}`);
       return;
@@ -1000,6 +1101,7 @@ export default function PosTableMap() {
       .map((name) => String(name || "").trim())
       .filter(Boolean);
     if (names.length === 0) return;
+    keepCustomerDisplayRef.current = true;
     const params = new URLSearchParams({ orderType: "dine-in" });
     if (names.length >= 2) {
       params.set("tables", names.join(","));
@@ -1104,6 +1206,7 @@ export default function PosTableMap() {
       return;
     }
 
+    keepCustomerDisplayRef.current = true;
     navigate(
       `/pos?resume=${encodeURIComponent(payableOrderIds.join(","))}`,
     );
@@ -1232,6 +1335,7 @@ export default function PosTableMap() {
     }
 
     const resumeIds = posPayableIds.length > 0 ? posPayableIds : payableOrderIds;
+    keepCustomerDisplayRef.current = true;
     navigate(
       `/pos?resume=${encodeURIComponent(resumeIds.join(","))}&pay=1`,
     );

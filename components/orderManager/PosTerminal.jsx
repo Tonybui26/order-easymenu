@@ -3836,6 +3836,9 @@ export default function PosTerminal() {
       headerType: orderHeader.typeLabel,
       surcharges: combinedSurchargeLines,
       surchargeAmount: combinedSurchargeTotal,
+      allowEmptyCart:
+        resolvedOrderType === "dine-in" &&
+        Boolean(String(resolvedTableNumber || "").trim()),
     });
     updateCustomerDisplayCart(snapshot).catch(() => {});
   }, [

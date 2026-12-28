@@ -188,33 +188,39 @@ export default function CustomerDisplayOrderView({
         ref={listRef}
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
       >
-        <ul className="overflow-hidden rounded-xl bg-white">
-          {lines.map((line, index) => (
-            <li
-              key={line.id || `${line.name}-${line.quantity}-${index}`}
-              className="flex items-start justify-between gap-4 border-b border-neutral-100 px-4 py-3 last:border-b-0 sm:px-5"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-semibold leading-snug sm:text-sm">
-                  <span className="mr-2 tabular-nums text-neutral-400">
-                    {line.quantity}×
-                  </span>
-                  {line.name}
+        {lines.length === 0 ? (
+          <p className="rounded-xl bg-white px-4 py-6 text-center text-sm text-neutral-500">
+            No items yet
+          </p>
+        ) : (
+          <ul className="overflow-hidden rounded-xl bg-white">
+            {lines.map((line, index) => (
+              <li
+                key={line.id || `${line.name}-${line.quantity}-${index}`}
+                className="flex items-start justify-between gap-4 border-b border-neutral-100 px-4 py-3 last:border-b-0 sm:px-5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold leading-snug sm:text-sm">
+                    <span className="mr-2 tabular-nums text-neutral-400">
+                      {line.quantity}×
+                    </span>
+                    {line.name}
+                  </p>
+                  {Array.isArray(line.options) && line.options.length > 0 ? (
+                    <ul className="mt-1 space-y-0.5 pl-7 text-[11px] text-neutral-500 sm:text-xs">
+                      {line.options.map((option) => (
+                        <li key={`${line.id}-${option}`}>{option}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+                <p className="shrink-0 text-[13px] font-semibold tabular-nums sm:text-sm">
+                  {formatMoney(line.lineTotal)}
                 </p>
-                {Array.isArray(line.options) && line.options.length > 0 ? (
-                  <ul className="mt-1 space-y-0.5 pl-7 text-[11px] text-neutral-500 sm:text-xs">
-                    {line.options.map((option) => (
-                      <li key={`${line.id}-${option}`}>{option}</li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-              <p className="shrink-0 text-[13px] font-semibold tabular-nums sm:text-sm">
-                {formatMoney(line.lineTotal)}
-              </p>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <footer className="shrink-0 border-t border-neutral-200 bg-[#f2f2f2] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6">
