@@ -247,7 +247,11 @@ export default function CustomerDisplayOrderView({
                       muted
                     />
                   ) : null}
-              <TotalsRow label="Tax (GST)" value={formatMoney(taxAmount)} muted />
+              <TotalsRow
+                label="Tax (GST) included"
+                value={formatMoney(taxAmount)}
+                muted
+              />
             </div>
 
             <div className="flex flex-col items-center justify-center px-4 py-3 text-center">
@@ -268,7 +272,7 @@ export default function CustomerDisplayOrderView({
             className="h-5 w-auto"
             priority
           />
-          <span className="text-xs font-semibold">
+          <span className="text-sm font-semibold">
             Powered by Easy<span className="text-brand_accent">Menu</span>
           </span>
         </div>

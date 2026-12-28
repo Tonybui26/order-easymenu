@@ -77,14 +77,14 @@ function CustomerDisplayPoweredByFooter() {
         <Image
           src={logoIcon}
           alt=""
-          className="h-9 w-auto brightness-0 invert sm:h-10"
+          className="h-[2rem] w-auto"
           priority
         />
         <div className="flex flex-col leading-tight">
-          <span className="text-sm font-semibold text-white/60">
+          <span className="text-xs font-semibold text-white/60">
             Powered by
           </span>
-          <span className="font-brand text-xl font-extrabold leading-[1.05] text-white sm:text-2xl sm:leading-[1.05]">
+          <span className="font-brand text-base font-extrabold leading-[1.05] text-white">
             Easy<span className="text-brand_accent">Menu</span>
           </span>
         </div>
