@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useMenuContext } from "@/components/context/MenuContext";
+import { subscribeCustomerDisplayCartPreview } from "@/lib/customerDisplay/customerDisplay";
 import { getCfdIdleBackgroundImageUrl } from "@/lib/pos/posConfig";
 import logoIcon from "../../public/images/logo.svg";
 
@@ -89,6 +90,7 @@ function CustomerDisplayPoweredByFooter() {
 /**
  * Customer-facing rear display page (loaded in Presentation WebView).
  * Receives cart snapshots from the main POS via CustomEvent / global hook.
+ * Laptop testing uses a same-browser preview channel to a second tab.
  */
 export default function CustomerDisplayPage() {
   const { menuConfig } = useMenuContext();
@@ -117,12 +119,14 @@ export default function CustomerDisplayPage() {
 
     window.addEventListener("customer-display-cart", onCartEvent);
     window.__onCustomerDisplayCart = apply;
+    const unsubscribePreview = subscribeCustomerDisplayCartPreview(apply);
 
     return () => {
       window.removeEventListener("customer-display-cart", onCartEvent);
       if (window.__onCustomerDisplayCart === apply) {
         delete window.__onCustomerDisplayCart;
       }
+      unsubscribePreview();
     };
   }, []);
 

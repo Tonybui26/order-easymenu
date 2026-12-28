@@ -3815,7 +3815,7 @@ export default function PosTerminal() {
 
   useEffect(() => {
     const snapshot = buildCustomerDisplayCartSnapshot({
-      remainingCartLines,
+      cartLines: remainingCartLines,
       isPayableLine: isPayableCartLine,
       subtotal: cartSubtotal,
       discountAmount: remainingDiscountAmount || 0,
