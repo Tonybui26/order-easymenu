@@ -107,6 +107,7 @@ import PosCartLine from "./PosCartLine";
 import PosItemNoteDrawer from "./PosItemNoteDrawer";
 import PosOpenItemDrawer from "./PosOpenItemDrawer";
 import PosLinePriceModal from "./PosLinePriceModal";
+import PosSoldOutModal from "./PosSoldOutModal";
 import PosCancelSentLineDrawer, {
   POS_CANCEL_SENT_LINE_DRAWER_CLOSED,
 } from "./PosCancelSentLineDrawer";
@@ -359,12 +360,27 @@ function PosProductDiscountBadge({ label, className }) {
   );
 }
 
+function PosProductSoldOutOverlay({ soldOut }) {
+  if (!soldOut) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[15] flex items-center justify-center bg-neutral-500/50">
+      <span className="rounded-md bg-neutral-800/85 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-sm xl:text-xs">
+        Sold out
+      </span>
+    </div>
+  );
+}
+
+const POS_SOLD_OUT_LONG_PRESS_MS = 1000;
+const POS_LONG_PRESS_MOVE_PX = 10;
+
 function PosProductAddLineButton({ label, onClick, menuStyle = "style1" }) {
   return (
     <motion.button
       type="button"
       aria-label={label}
       onClick={onClick}
+      onPointerDown={(event) => event.stopPropagation()}
       whileTap={{ scale: 0.72 }}
       transition={{ type: "spring", stiffness: 720, damping: 11, mass: 0.55 }}
       className={cn(
@@ -381,6 +397,7 @@ function PosProductCard({
   item,
   onAdd,
   onAddAsNewLine,
+  onLongPress,
   disabled = false,
   useKitchenPrintAliases = false,
   menuStyle = "style1",
@@ -393,6 +410,7 @@ function PosProductCard({
   const hasImage = Boolean(item.PhotoSrc);
   const isStyle2 = menuStyle === "style2";
   const isInCart = cartQty > 0;
+  const isSoldOut = item?.soldOut === true;
   const noPhotoBackground =
     typeof item?.posBackgroundColor === "string" &&
     item.posBackgroundColor.trim()
@@ -409,6 +427,53 @@ function PosProductCard({
       ? "left-3 top-10 max-w-[calc(100%-1.5rem)]"
       : "left-2 top-9 max-w-[calc(100%-1.5rem)]"
     : undefined;
+  const longPressTimerRef = useRef(null);
+  const longPressStartRef = useRef(null);
+  const didLongPressRef = useRef(false);
+
+  function clearLongPressTimer() {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  }
+
+  useEffect(() => () => clearLongPressTimer(), []);
+
+  function handlePointerDown(event) {
+    if (typeof onLongPress !== "function") return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    didLongPressRef.current = false;
+    longPressStartRef.current = { x: event.clientX, y: event.clientY };
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    longPressTimerRef.current = window.setTimeout(() => {
+      didLongPressRef.current = true;
+      longPressTimerRef.current = null;
+      longPressStartRef.current = null;
+      onLongPress(item);
+    }, POS_SOLD_OUT_LONG_PRESS_MS);
+  }
+
+  function handlePointerMove(event) {
+    const start = longPressStartRef.current;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (dx * dx + dy * dy > POS_LONG_PRESS_MOVE_PX * POS_LONG_PRESS_MOVE_PX) {
+      clearLongPressTimer();
+    }
+  }
+
+  function handleAddClick() {
+    if (didLongPressRef.current) {
+      didLongPressRef.current = false;
+      return;
+    }
+    onAdd?.(item);
+  }
 
   function handleAddAsNewLine(event) {
     event.preventDefault();
@@ -416,16 +481,28 @@ function PosProductCard({
     onAddAsNewLine?.(item);
   }
 
+  const longPressHandlers = {
+    onPointerDown: handlePointerDown,
+    onPointerMove: handlePointerMove,
+    onPointerUp: clearLongPressTimer,
+    onPointerCancel: clearLongPressTimer,
+    onPointerLeave: clearLongPressTimer,
+    onContextMenu: (event) => event.preventDefault(),
+  };
+
   if (isStyle2) {
     const overlayGradient = isInCart
       ? "linear-gradient(to bottom, rgba(48,28,15,0) 0%, rgba(48,28,15,1) 89%)"
       : "linear-gradient(to bottom, rgba(102,102,102,0) 0%, rgba(0,0,0,1) 89%)";
 
     return (
-      <div className="relative w-full">
+      <div
+        className="relative w-full select-none [-webkit-touch-callout:none]"
+        {...longPressHandlers}
+      >
         <button
           type="button"
-          onClick={() => onAdd?.(item)}
+          onClick={handleAddClick}
           disabled={disabled}
           className="relative aspect-square w-full overflow-hidden rounded-2xl border-[6px] border-white bg-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
         >
@@ -471,6 +548,7 @@ function PosProductCard({
             className={discountBadgeClassName}
           />
           <PosProductCartQtyBadge cartQty={cartQty} />
+          <PosProductSoldOutOverlay soldOut={isSoldOut} />
         </button>
         {showAddLineButton ? (
           <PosProductAddLineButton
@@ -484,10 +562,13 @@ function PosProductCard({
   }
 
   return (
-    <div className="relative w-full">
+    <div
+      className="relative w-full select-none [-webkit-touch-callout:none]"
+      {...longPressHandlers}
+    >
       <button
         type="button"
-        onClick={() => onAdd?.(item)}
+        onClick={handleAddClick}
         disabled={disabled}
         className="relative flex w-full flex-col overflow-hidden rounded-lg bg-white shadow-[0_0_0_1px_#1a1a1a0f] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
       >
@@ -525,6 +606,7 @@ function PosProductCard({
             </span>
           </div>
         )}
+        <PosProductSoldOutOverlay soldOut={isSoldOut} />
       </button>
       {showAddLineButton ? (
         <PosProductAddLineButton
@@ -559,6 +641,7 @@ export default function PosTerminal() {
     menuConfig,
     posSurcharges,
     dataLoaded,
+    refreshSoldOutAvailability,
   } = useMenuContext();
   const { activeOperator, hydrated: operatorHydrated } = useActiveOperator();
   const canEditMenu =
@@ -622,6 +705,7 @@ export default function PosTerminal() {
   /** @type {[null | { type: "check" } | { type: "line", lineId: string }, Function]} */
   const [discountTarget, setDiscountTarget] = useState(null);
   const [priceEditLineId, setPriceEditLineId] = useState(null);
+  const [soldOutItemId, setSoldOutItemId] = useState(null);
   const [checkDiscount, setCheckDiscount] = useState(null);
   const [qrSurchargeByOrderId, setQrSurchargeByOrderId] = useState({});
   const [isPaymentDrawerOpen, setIsPaymentDrawerOpen] = useState(false);
@@ -680,6 +764,18 @@ export default function PosTerminal() {
     }
     return qtyById;
   }, [cartLines]);
+  useEffect(() => {
+    if (!dataLoaded) return;
+    void refreshSoldOutAvailability?.();
+  }, [
+    dataLoaded,
+    refreshSoldOutAvailability,
+    resumeParam,
+    tableParam,
+    tablesParam,
+    orderTypeParam,
+  ]);
+
   useEffect(() => {
     const mediaQuery = window.matchMedia("(min-width: 768px)");
     function handleViewportChange() {
@@ -1464,6 +1560,11 @@ export default function PosTerminal() {
     setSelectedVariants(maps.selectedVariants);
     setSelectedModifiers(maps.selectedModifiers);
     setIsMobileOrderDrawerOpen(false);
+  }
+
+  function handleOpenSoldOutModal(item) {
+    if (!item?.id) return;
+    setSoldOutItemId(item.id);
   }
 
   function handleAddItem(item) {
@@ -4128,6 +4229,12 @@ export default function PosTerminal() {
           onSave={handleSaveLinePrice}
         />
 
+        <PosSoldOutModal
+          item={soldOutItemId ? itemsById.get(soldOutItemId) || null : null}
+          useKitchenPrintAliases={useKitchenPrintAliases}
+          onClose={() => setSoldOutItemId(null)}
+        />
+
         <PosTableEntryDrawer
           isOpen={Boolean(keypadDrawer)}
           mode={keypadDrawer?.mode || "table"}
@@ -4479,6 +4586,7 @@ export default function PosTerminal() {
                               item={item}
                               onAdd={handleAddItem}
                               onAddAsNewLine={handleAddItemAsNewLine}
+                              onLongPress={handleOpenSoldOutModal}
                               disabled={isViewOnly}
                               useKitchenPrintAliases={useKitchenPrintAliases}
                               menuStyle={posMenuStyle}
@@ -4542,6 +4650,7 @@ export default function PosTerminal() {
                                 item={item}
                                 onAdd={handleAddItem}
                                 onAddAsNewLine={handleAddItemAsNewLine}
+                                onLongPress={handleOpenSoldOutModal}
                                 disabled={isViewOnly}
                                 useKitchenPrintAliases={useKitchenPrintAliases}
                                 menuStyle={posMenuStyle}

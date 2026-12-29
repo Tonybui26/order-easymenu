@@ -5,6 +5,7 @@ import {
   fetchGetMenuByOwnerEmail,
   updateMenuItemSoldOut,
   updateModifierOptionAvailability,
+  fetchSoldOutAvailability,
   refreshPrintersCache,
 } from "@/lib/api/fetchApi";
 import { useSkipInitialEffect } from "@/lib/hooks/useSkipInitialEffect";
@@ -55,6 +56,60 @@ function buildStoreProfile(data) {
 function emailsMatch(a, b) {
   if (!a || !b) return false;
   return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
+
+function applySoldOutItems(menuContent, items) {
+  const byId = new Map(
+    (items || [])
+      .filter((item) => item?.id)
+      .map((item) => [item.id, item]),
+  );
+  if (byId.size === 0) return menuContent;
+
+  return (menuContent || []).map((section) => ({
+    ...section,
+    items: (section.items || []).map((item) => {
+      const next = byId.get(item.id);
+      if (!next) return item;
+      const soldOut = next.soldOut === true;
+      return {
+        ...item,
+        soldOut,
+        soldOutRestockOn: soldOut ? next.soldOutRestockOn || null : null,
+      };
+    }),
+  }));
+}
+
+function applySoldOutLibraryOptions(library, rows) {
+  if (!library || !Array.isArray(rows) || rows.length === 0) return library;
+
+  const byGroup = new Map();
+  for (const row of rows) {
+    if (!row?.groupKey || !row?.optionId) continue;
+    if (!byGroup.has(row.groupKey)) byGroup.set(row.groupKey, new Map());
+    byGroup.get(row.groupKey).set(row.optionId, row);
+  }
+
+  const next = { ...library };
+  for (const [groupKey, optionMap] of byGroup) {
+    const group = next[groupKey];
+    if (!group) continue;
+    next[groupKey] = {
+      ...group,
+      options: (group.options || []).map((option) => {
+        const row = optionMap.get(option.id);
+        if (!row) return option;
+        const available = row.available !== false;
+        return {
+          ...option,
+          available,
+          soldOutRestockOn: available ? null : row.soldOutRestockOn || null,
+        };
+      }),
+    };
+  }
+  return next;
 }
 
 const MenuContext = createContext();
@@ -372,6 +427,31 @@ export const MenuContextProvider = ({ children, data: menuData }) => {
     }
   }, [userData?.ownerEmail]);
 
+  const refreshSoldOutAvailability = useCallback(async () => {
+    const requestId = ++availabilityRefreshIdRef.current;
+    try {
+      const data = await fetchSoldOutAvailability();
+      if (requestId !== availabilityRefreshIdRef.current) {
+        return { success: true, skipped: true };
+      }
+      if (!data) {
+        return { success: false, error: "Sold out availability not found" };
+      }
+
+      setMenuContent((prev) => applySoldOutItems(prev, data.items));
+      setGlobalModifiers((prev) =>
+        applySoldOutLibraryOptions(prev, data.modifiers),
+      );
+      setGlobalVariants((prev) =>
+        applySoldOutLibraryOptions(prev, data.variants),
+      );
+      return { success: true };
+    } catch (error) {
+      console.error("refreshSoldOutAvailability:", error);
+      return { success: false, error };
+    }
+  }, []);
+
   const patchModifierOptionAvailable = useCallback(
     async (sourceType, groupKey, optionId, available, restockTomorrow) => {
       try {
@@ -525,6 +605,7 @@ export const MenuContextProvider = ({ children, data: menuData }) => {
         patchItemSoldOut,
         patchModifierOptionAvailable,
         refreshMenuAvailability,
+        refreshSoldOutAvailability,
         itemGroups,
         timedServices,
         posLayouts,
