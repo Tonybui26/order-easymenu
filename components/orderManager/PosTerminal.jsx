@@ -497,14 +497,14 @@ function PosProductCard({
 
     return (
       <div
-        className="relative w-full select-none [-webkit-touch-callout:none]"
+        className="relative h-full w-full select-none [-webkit-touch-callout:none]"
         {...longPressHandlers}
       >
         <button
           type="button"
           onClick={handleAddClick}
           disabled={disabled}
-          className="relative aspect-square w-full overflow-hidden rounded-2xl border-[6px] border-white bg-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
+          className="relative aspect-square h-full w-full overflow-hidden rounded-2xl border-[6px] border-white bg-neutral-200 shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
         >
           {hasImage ? (
             <>
@@ -563,14 +563,17 @@ function PosProductCard({
 
   return (
     <div
-      className="relative w-full select-none [-webkit-touch-callout:none]"
+      className="relative flex h-full w-full flex-col select-none [-webkit-touch-callout:none]"
       {...longPressHandlers}
     >
       <button
         type="button"
         onClick={handleAddClick}
         disabled={disabled}
-        className="relative flex w-full flex-col overflow-hidden rounded-lg bg-white shadow-[0_0_0_1px_#1a1a1a0f] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
+        className={cn(
+          "relative flex h-full w-full flex-1 flex-col overflow-hidden rounded-lg bg-white shadow-[0_0_0_1px_#1a1a1a0f] transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
+          !hasImage && "aspect-square",
+        )}
       >
         <PosProductDiscountBadge
           label={discountBadge}
@@ -579,7 +582,7 @@ function PosProductCard({
         <PosProductCartQtyBadge cartQty={cartQty} />
         {hasImage ? (
           <>
-            <div className="relative aspect-square w-full bg-neutral-100">
+            <div className="relative aspect-square w-full shrink-0 bg-neutral-100">
               <Image
                 src={item.PhotoSrc}
                 alt={displayTitle}
@@ -588,13 +591,13 @@ function PosProductCard({
                 className="object-cover"
               />
             </div>
-            <div className="px-2 py-2.5 text-center text-base font-semibold leading-snug text-neutral-900 xl:text-lg">
+            <div className="flex flex-1 items-center justify-center px-2 py-2.5 text-center text-base font-semibold leading-snug text-neutral-900 xl:text-lg">
               {displayTitle}
             </div>
           </>
         ) : (
           <div
-            className="flex aspect-square w-full items-center justify-center px-3 py-8"
+            className="flex min-h-0 w-full flex-1 items-center justify-center px-3 py-8"
             style={
               noPhotoBackground
                 ? { backgroundColor: noPhotoBackground }
@@ -4576,7 +4579,7 @@ export default function PosTerminal() {
                       <div className="p-4">
                         <div
                           className={cn(
-                            "grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5",
+                            "grid grid-cols-2 items-stretch md:grid-cols-4 xl:grid-cols-5",
                             posMenuStyle === "style2" ? "gap-2" : "gap-1",
                           )}
                         >
@@ -4640,7 +4643,7 @@ export default function PosTerminal() {
                           <div
                             key={row.id}
                             className={cn(
-                              "grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5",
+                              "grid grid-cols-2 items-stretch md:grid-cols-4 xl:grid-cols-5",
                               posMenuStyle === "style2" ? "gap-2" : "gap-1",
                             )}
                           >
