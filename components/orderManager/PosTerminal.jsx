@@ -769,6 +769,9 @@ export default function PosTerminal() {
   }, [cartLines]);
   useEffect(() => {
     if (!dataLoaded) return;
+    // Resume cancels if menuContent changes mid-load. Hold the sold-out
+    // rewrite until an existing-table resume has finished and cleared the URL.
+    if (resumeParam) return;
     void refreshSoldOutAvailability?.();
   }, [
     dataLoaded,
