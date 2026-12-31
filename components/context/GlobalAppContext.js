@@ -47,11 +47,6 @@ import {
   setKdsVisibleGroupIds as persistKdsVisibleGroupIds,
   KDS_VISIBLE_GROUP_IDS_CHANGED_EVENT,
 } from "@/lib/utils/kdsVisibleGroups";
-import {
-  getKdsAutoCompleteHiddenGroups,
-  setKdsAutoCompleteHiddenGroups as persistKdsAutoCompleteHiddenGroups,
-  KDS_AUTO_COMPLETE_HIDDEN_GROUPS_CHANGED_EVENT,
-} from "@/lib/utils/kdsAutoCompleteHiddenGroups";
 import { DEFAULT_ITEM_GROUP_IDS } from "@/lib/constants/itemGroups";
 
 const GlobalAppContext = createContext();
@@ -102,8 +97,6 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
   const [kdsVisibleGroupIds, setKdsVisibleGroupIdsState] = useState(
     DEFAULT_ITEM_GROUP_IDS,
   );
-  const [kdsAutoCompleteHiddenGroups, setKdsAutoCompleteHiddenGroupsState] =
-    useState(false);
 
   useEffect(() => {
     setNotificationSoundIdState(getNotificationSoundId());
@@ -112,7 +105,6 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     setKdsAlertSoundEnabledState(getKdsAlertSoundEnabled());
     setKdsAlertReminderEnabledState(getKdsAlertReminderEnabled());
     setKdsVisibleGroupIdsState(getKdsVisibleGroupIds());
-    setKdsAutoCompleteHiddenGroupsState(getKdsAutoCompleteHiddenGroups());
 
     // Kitchen Display is not the store master/print station. Keep those prefs
     // off while KDS is on; restore the pre-KDS snapshot when KDS is off.
@@ -203,14 +195,6 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
       }
     }
 
-    function onKdsAutoCompleteHiddenGroupsChanged(event) {
-      if (typeof event?.detail?.enabled === "boolean") {
-        setKdsAutoCompleteHiddenGroupsState(event.detail.enabled);
-      } else {
-        setKdsAutoCompleteHiddenGroupsState(getKdsAutoCompleteHiddenGroups());
-      }
-    }
-
     window.addEventListener(
       "order-manager-notification-sound-changed",
       onSoundChanged,
@@ -246,10 +230,6 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
     window.addEventListener(
       KDS_VISIBLE_GROUP_IDS_CHANGED_EVENT,
       onKdsVisibleGroupIdsChanged,
-    );
-    window.addEventListener(
-      KDS_AUTO_COMPLETE_HIDDEN_GROUPS_CHANGED_EVENT,
-      onKdsAutoCompleteHiddenGroupsChanged,
     );
     return () => {
       window.removeEventListener(
@@ -288,10 +268,6 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
         KDS_VISIBLE_GROUP_IDS_CHANGED_EVENT,
         onKdsVisibleGroupIdsChanged,
       );
-      window.removeEventListener(
-        KDS_AUTO_COMPLETE_HIDDEN_GROUPS_CHANGED_EVENT,
-        onKdsAutoCompleteHiddenGroupsChanged,
-      );
     };
   }, []);
 
@@ -323,11 +299,6 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
   const setKdsVisibleGroupIds = useCallback((groupIds) => {
     persistKdsVisibleGroupIds(groupIds);
     setKdsVisibleGroupIdsState(getKdsVisibleGroupIds());
-  }, []);
-
-  const setKdsAutoCompleteHiddenGroups = useCallback((enabled) => {
-    persistKdsAutoCompleteHiddenGroups(enabled);
-    setKdsAutoCompleteHiddenGroupsState(getKdsAutoCompleteHiddenGroups());
   }, []);
 
   const setAutoPrintingEnabled = useCallback((enabled) => {
@@ -386,8 +357,6 @@ export const GlobalAppContextProvider = ({ children, userData }) => {
         setKdsAlertReminderEnabled,
         kdsVisibleGroupIds,
         setKdsVisibleGroupIds,
-        kdsAutoCompleteHiddenGroups,
-        setKdsAutoCompleteHiddenGroups,
         // Device-local auto-print (not store-wide)
         autoPrintingEnabled,
         setAutoPrintingEnabled,
